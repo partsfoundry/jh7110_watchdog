@@ -101,7 +101,7 @@ every harness:
 cargo kani
 ```
 
-The six harnesses take about 55 seconds and peak under 200 megabytes of memory, as
+The six harnesses take about a minute and peak under 200 megabytes of memory, as
 `/usr/bin/time -v cargo kani` measured on an x86_64 Linux host. To run one harness, give its full
 path, because `--exact` refuses a bare name:
 
