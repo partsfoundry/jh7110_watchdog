@@ -102,9 +102,7 @@ fn a_refused_count_names_its_cause() {
             assert!(matches!(ticks, Some(t) if t / 2 == 0));
         }
         Err(LoadError::TooLarge) => {
-            assert!(
-                matches!(ticks, None) || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX))
-            );
+            assert!(ticks.is_none() || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX)));
         }
         Ok(_) => {
             assert!(matches!(ticks, Some(t) if t / 2 != 0 && t / 2 <= u64::from(u32::MAX)));
