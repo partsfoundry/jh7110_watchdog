@@ -72,7 +72,9 @@ the five device trees in `tests/fixtures`.
 ## Build, test and prove
 
 You need `git` and a Rust toolchain installed with [rustup](https://rustup.rs), at or above the
-minimum version at the foot of this page. Get the source and build from its top directory:
+minimum version at the foot of this page. `cargo test` links host binaries, so it also needs a C
+linker such as `cc`, which rustup does not install; on Debian or Ubuntu, the `build-essential`
+package gives one. Get the source and build from its top directory:
 
 ```sh
 git clone https://github.com/partsfoundry/jh7110_watchdog
@@ -138,6 +140,18 @@ git checkout -- src
 The failing run prints `VERIFICATION:- FAILED` and ends with `Complete - 0 successfully verified
 harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
+### Depending on it
+
+The crate is not on crates.io yet. Until it is, a project depends on it by git:
+
+```toml
+[dependencies]
+jh7110_watchdog = { git = "https://github.com/partsfoundry/jh7110_watchdog" }
+```
+
+The build fetches the crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`,
+from crates.io, so the first build needs network access.
+
 ## Sources
 
 - NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c` (revision 1.1) for the offsets, the control bits
@@ -161,8 +175,16 @@ harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 ## Minimum Rust version
 
-Rust 1.88. Check it with `rustup toolchain install 1.88 --profile minimal`, then
-`cargo +1.88 test` and `cargo +1.88 build --lib --target riscv64imac-unknown-none-elf`.
+Rust 1.88. To check it:
+
+```sh
+rustup toolchain install 1.88 --profile minimal
+rustup target add --toolchain 1.88 riscv64imac-unknown-none-elf
+cargo +1.88 test
+cargo +1.88 build --lib --target riscv64imac-unknown-none-elf
+```
+
+The proofs use Kani's own toolchain, not this one.
 
 ## License
 
