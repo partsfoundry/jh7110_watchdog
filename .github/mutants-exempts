@@ -8,3 +8,4 @@
 # refused too, so this list can only shrink by a diff that says why. The old `<file>:<line> #
 # <reason>` form is still read, with a warning, until helpers/mutants_exempts_convert.py in the
 # template rewrites it.
+src/lib.rs: replace > with >= in measured_hertz # at a rate of exactly u64::MAX both branches answer u64::MAX, so the comparison's edge changes nothing
