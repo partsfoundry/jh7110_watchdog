@@ -70,7 +70,8 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
     assert_eq!((found.skipped, found.truncated), (0, true));
 }
 
-/// No constant fallback: the soak must say NOT ARMED here rather than store to `0x1307_0000`.
+/// No constant fallback: a caller finds nothing here, rather than an address to store to at
+/// `0x1307_0000`.
 #[test]
 fn qemus_virt_board_has_no_watchdog_and_nothing_is_invented() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
@@ -178,7 +179,7 @@ fn the_longest_reset_is_about_357_seconds_and_longer_is_refused() {
 }
 
 /// The failure the measurement exists for: a gated core clock reads a frozen count, and arming
-/// it would print ARMED over a timer that can never fire.
+/// it would leave a timer that can never fire.
 #[test]
 fn a_halted_or_reloaded_counter_measures_zero_and_is_refused() {
     assert_eq!(measured_hertz(5_000, 5_000, 400_000, 4_000_000), 0);
@@ -229,7 +230,7 @@ fn the_largest_count_the_register_holds_is_accepted() {
     assert_eq!(load_for(full + 2, 1), None);
 }
 
-/// A counter on a faster clock than the count assumes resets early, before the soak has stalled.
+/// A counter on a faster clock than the count assumes resets early, before the caller has stalled.
 #[test]
 fn a_counter_running_fast_is_refused_too() {
     assert!(!rate_agrees(2 * CORE_CLOCK_HERTZ, CORE_CLOCK_HERTZ));

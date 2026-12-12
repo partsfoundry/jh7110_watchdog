@@ -75,11 +75,11 @@ pub const CORE_CLOCK_HERTZ: u64 = 24_000_000;
 /// at `0x1307_0000`, the `WDT` row of the technical reference manual's system memory map.
 pub const COMPATIBLE_MAINLINE: &[u8] = b"starfive,jh7110-wdt";
 /// The binding `StarFive`'s U-Boot uses, `wdog@13070000`, which is the tree the `VisionFive` 2's
-/// vendor firmware hands the kernel. Tried second, for the reason
+/// vendor firmware hands the operating system. Tried second, for the reason
 /// `jh7110_clock_and_reset::RegisterWindow` gives.
 pub const COMPATIBLE_VENDOR: &[u8] = b"starfive,dskit-wdt";
 
-/// One register access in a sequence the kernel walks in order.
+/// One register access in a sequence the caller walks in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// Store `value` at `offset`.
@@ -183,7 +183,8 @@ pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Option<u32> {
     }
 }
 
-/// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, for the banner.
+/// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, rounded down.
+/// Zero when `hertz` is zero.
 #[must_use]
 pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
     if hertz == 0 {
@@ -201,8 +202,8 @@ pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
     2 * u32::MAX as u64 / hertz
 }
 
-/// **The counter's rate as measured**: it fell from `before` to `after` while the kernel's own
-/// timer advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
+/// **The counter's rate as measured**: it fell from `before` to `after` while a timer the caller
+/// trusts advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
 /// reloaded), measures zero. A rate past `u64::MAX` answers `u64::MAX`.
 #[must_use]
 pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: u64) -> u64 {
