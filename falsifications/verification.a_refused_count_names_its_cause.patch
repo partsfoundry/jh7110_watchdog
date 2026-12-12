@@ -3,7 +3,7 @@ Falsifies `jh7110_watchdog::verification::a_refused_count_names_its_cause`.
 The defect: the zero path of `load_for` returns `Err(LoadError::TooLarge)`, so a caller told the count
 is too large would shorten the time, the wrong way, when the time is too short.
 
-Expected to fail: the harness's assertion in the `Err(LoadError::TooLarge)` arm, `assert!(matches!(ticks, None) || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX)))`: a time whose half is zero reaches that arm.
+Expected to fail: the harness's assertion in the `Err(LoadError::TooLarge)` arm, `assert!(ticks.is_none() || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX)))`: a time whose half is zero reaches that arm.
 
 diff --git a/src/lib.rs b/src/lib.rs
 index 114bf0b..d07bb60 100644
