@@ -98,13 +98,16 @@ fn a_refused_count_names_its_cause() {
     let hertz: u64 = kani::any();
     let ticks = seconds.checked_mul(hertz);
     match load_for(seconds, hertz) {
-        Err(LoadError::Zero) => assert!(matches!(ticks, Some(t) if t / 2 == 0)),
+        Err(LoadError::Zero) => {
+            assert!(matches!(ticks, Some(t) if t / 2 == 0));
+        }
         Err(LoadError::TooLarge) => {
             assert!(
                 matches!(ticks, None) || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX))
             );
         }
-        Ok(_) => assert!(matches!(ticks, Some(t) if t / 2 != 0 && t / 2 <= u64::from(u32::MAX))),
-        Err(_) => unreachable!(),
+        Ok(_) => {
+            assert!(matches!(ticks, Some(t) if t / 2 != 0 && t / 2 <= u64::from(u32::MAX)));
+        }
     }
 }
