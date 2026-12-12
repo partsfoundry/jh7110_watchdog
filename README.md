@@ -51,19 +51,92 @@ the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `C
 
 ## What is proven
 
-Nothing yet: the crate has no Kani harness. Its host tests pin the register layout, each
-sequence, the timing arithmetic and discovery over three device trees.
+Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch under
+`falsifications/` that makes it fail at its own assertion, that:
 
-## Building and testing
+- every count `load_for` answers is not zero, and its two countdowns together fill the ticks asked
+  for, never past them and at most one tick short;
+- the longest reset `maximum_reset_after_seconds` names is always a time `load_for` accepts;
+- a measured rate never overflows, and a counter that stood still or reloaded measures zero;
+- the rate a count was computed for always agrees with itself, and from 20 hertz up a halted
+  counter never agrees with a running one;
+- arming unlocks first and locks last, writes the count to `LOAD`, and starts the counter only
+  after that write;
+- each refusal from `load_for` names its own cause: `Zero` exactly when the ticks fit 64 bits and
+  halve to zero, and `TooLarge` exactly when they overflow 64 bits or halve past the 32-bit
+  register.
+
+The host tests pin the register layout, each sequence, the timing arithmetic, and discovery over
+the five device trees in `tests/fixtures`.
+
+## Build, test and prove
+
+You need `git` and a Rust toolchain installed with [rustup](https://rustup.rs), at or above the
+minimum version at the foot of this page. Get the source and build from its top directory:
 
 ```sh
+git clone https://github.com/partsfoundry/jh7110_watchdog
+cd jh7110_watchdog
 cargo build
 cargo test
 rustup target add riscv64imac-unknown-none-elf aarch64-unknown-none-softfloat x86_64-unknown-none
 cargo build --lib --target riscv64imac-unknown-none-elf
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target x86_64-unknown-none
 ```
 
-The continuous integration builds the library for all three bare-metal targets above.
+The crate has no features, so a plain `cargo test` runs every test. CI runs the three bare-metal
+builds.
+
+### Running the proofs
+
+The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
+kani-verifier --version 0.68.0`, then `cargo kani setup`. Setup downloads a model checker and the
+nightly toolchain Kani builds with, so both need network access. CI uses version 0.68.0. Then run
+every harness:
+
+```sh
+cargo kani
+```
+
+The six harnesses take about 55 seconds and peak under 200 megabytes of memory, as
+`/usr/bin/time -v cargo kani` measured on an x86_64 Linux host. To run one harness, give its full
+path, because `--exact` refuses a bare name:
+
+```sh
+cargo kani --harness verification::a_refused_count_names_its_cause --exact
+```
+
+A passing run prints lines that look alarming and mean nothing:
+
+- A warning, `warning: use of an unstable feature`, for the `#![feature(register_tool)]` that Kani
+  adds to the crate.
+- A warning, `warning: Found the following unsupported constructs:`, which lists `caller_location
+  (1)` and `foreign function (1)`. It adds that verification fails if one is reachable, and none
+  is.
+- A check that reads `Status: UNREACHABLE`, in the library code under the harness: a path Kani
+  proved cannot run.
+- Lines that read `aborting path on assume(false)`, paths Kani discards on purpose, for example
+  where a harness assumes a condition.
+- A check whose description reads `internal error: entered unreachable code`, in Kani's own
+  library, with `Status: SUCCESS`.
+
+The answer is the last line, `Complete - 6 successfully verified harnesses, 0 failures, 6 total.`,
+and `cargo kani` exits 0.
+
+### Running one falsification patch
+
+Each file in `falsifications/` applies a small defect that turns its harness red. Apply one from
+the top directory of a git checkout and confirm the proof fails. Then revert it:
+
+```sh
+git apply -p1 falsifications/verification.a_refused_count_names_its_cause.patch
+cargo kani --harness verification::a_refused_count_names_its_cause --exact
+git checkout -- src
+```
+
+The failing run prints `VERIFICATION:- FAILED` and ends with `Complete - 0 successfully verified
+harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 ## Sources
 
