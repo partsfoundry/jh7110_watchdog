@@ -4,7 +4,7 @@
 
 #![no_main]
 
-use jh7110_watchdog::{discover, COMPATIBLE_MAINLINE, COMPATIBLE_VENDOR};
+use jh7110_watchdog::{COMPATIBLE_MAINLINE, COMPATIBLE_VENDOR, discover};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
