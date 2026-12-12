@@ -43,7 +43,8 @@ assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
 physical base and size, the binding that matched, and the node's clocks and resets as steps for
 `jh7110_clock_and_reset`. It tries the mainline binding `starfive,jh7110-wdt` first, then the
 vendor's `starfive,dskit-wdt`. A tree that names neither answers `None`, and there is no fixed
-address to fall back on.
+address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
+`ok`, so a watchdog the firmware disabled or reserved is never armed.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
 the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `CORE_CLOCK_HERTZ`.

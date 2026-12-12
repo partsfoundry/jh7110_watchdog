@@ -323,10 +323,21 @@ pub struct Discovered {
     pub clocks_and_resets: ClocksAndResets,
 }
 
-/// **Find the JH7110 watchdog in `tree`**, the upstream binding first, then the vendor's. `None`
-/// when the tree names neither, or names one with no `reg` or with `clocks` or `resets` that
-/// `jh7110_clock_and_reset` refuses: there is no constant to fall back on, because a watchdog
-/// nobody described is not one to arm.
+/// Whether a node's `status` leaves it usable: absent, `"okay"` or the older `"ok"`. Any other
+/// value, an empty one included, passes the node over.
+fn status_is_okay(status: Option<&[u8]>) -> bool {
+    match status {
+        None => true,
+        Some(value) => value == b"okay\0" || value == b"ok\0",
+    }
+}
+
+/// **Find the JH7110 watchdog in `tree`**: the first usable node of the upstream binding, in tree
+/// order, then of the vendor's. A node is passed over when its `status` is anything but absent,
+/// `"okay"` or `"ok"`, because firmware that disables or reserves the watchdog owns it; when it has
+/// no `reg`; or when its `clocks` or `resets` are lists that `jh7110_clock_and_reset` refuses. A
+/// node that is passed over hands the search to the next one. `None` when no node is left. There is
+/// no constant to fall back on, because a watchdog nobody described is not one to arm.
 ///
 /// # Errors
 ///
@@ -337,39 +348,42 @@ pub fn discover(
     tree: &device_tree_blob::DeviceTreeBlob<'_>,
 ) -> Result<Option<Discovered>, device_tree_blob::Error> {
     for compatible in [COMPATIBLE_MAINLINE, COMPATIBLE_VENDOR] {
-        let Some(node) = tree.find_compatible(compatible) else {
-            continue;
-        };
-        let mut reg = [device_tree_blob::BusRegion::default(); 1];
-        if node.register_regions(&mut reg)? == 0 {
-            continue;
+        for node in tree.compatible_nodes(compatible) {
+            if !status_is_okay(node.property(b"status")) {
+                continue;
+            }
+            let mut reg = [device_tree_blob::BusRegion::default(); 1];
+            if node.register_regions(&mut reg)? == 0 {
+                continue;
+            }
+            // The window is written to, so its base is the physical address after every `ranges`
+            // above the node, and a node no `ranges` places is refused, not armed at its bus
+            // address.
+            let window = node.translate_to_root(reg[0])?;
+            let mut properties = DeviceProperties::new();
+            if let Some(clocks) = node.property(b"clocks") {
+                properties = properties.with_clocks(clocks);
+            }
+            if let Some(resets) = node.property(b"resets") {
+                properties = properties.with_resets(resets);
+            }
+            let clocks_and_resets = match ClocksAndResets::from_specifiers(DeviceSpecifiers::new(
+                properties,
+                |phandle, name: &[u8]| tree.pointer_handle_property(phandle, name),
+            )) {
+                Ok(found) => found,
+                Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => return Err(source),
+                // Lists that are not whole specifiers describe no clock or reset this crate could
+                // trust, so the node is passed over like one with no `reg`.
+                Err(_) => continue,
+            };
+            return Ok(Some(Discovered {
+                base: window.start(),
+                size_bytes: window.size_bytes(),
+                compatible,
+                clocks_and_resets,
+            }));
         }
-        // The window is written to, so its base is the physical address after every `ranges`
-        // above the node, and a node no `ranges` places is refused, not armed at its bus address.
-        let window = node.translate_to_root(reg[0])?;
-        let mut properties = DeviceProperties::new();
-        if let Some(clocks) = node.property(b"clocks") {
-            properties = properties.with_clocks(clocks);
-        }
-        if let Some(resets) = node.property(b"resets") {
-            properties = properties.with_resets(resets);
-        }
-        let clocks_and_resets = match ClocksAndResets::from_specifiers(DeviceSpecifiers::new(
-            properties,
-            |phandle, name: &[u8]| tree.pointer_handle_property(phandle, name),
-        )) {
-            Ok(found) => found,
-            Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => return Err(source),
-            // Lists that are not whole specifiers describe no clock or reset this crate could
-            // trust, so the node is passed over like one with no `reg`.
-            Err(_) => continue,
-        };
-        return Ok(Some(Discovered {
-            base: window.start(),
-            size_bytes: window.size_bytes(),
-            compatible,
-            clocks_and_resets,
-        }));
     }
     Ok(None)
 }

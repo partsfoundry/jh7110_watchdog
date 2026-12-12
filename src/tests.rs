@@ -6,6 +6,9 @@ use super::*;
 
 const RADON: &[u8] = include_bytes!("../tests/fixtures/jh7110-watchdog-radon.dtb");
 const MAINLINE: &[u8] = include_bytes!("../tests/fixtures/jh7110-watchdog-mainline.dtb");
+const DISABLED: &[u8] = include_bytes!("../tests/fixtures/jh7110-watchdog-disabled.dtb");
+const RESERVED_THEN_OK: &[u8] =
+    include_bytes!("../tests/fixtures/jh7110-watchdog-reserved-then-ok.dtb");
 const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("../tests/fixtures/qemu-riscv64-virt.dtb");
 
 /// The binding radon's firmware uses is not the upstream one, and its clocks and resets come from
@@ -265,4 +268,41 @@ fn each_refusal_says_its_own_cause() {
         "the count for this time and rate does not fit the load register"
     );
     assert_ne!(zero, too_large);
+}
+
+/// Firmware that disables the watchdog owns it, and arming it would reset the board under the
+/// firmware.
+#[test]
+fn a_disabled_watchdog_is_passed_over() {
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(DISABLED).unwrap();
+    assert_eq!(discover(&tree).unwrap(), None);
+}
+
+/// A node passed over hands the search to the next node of the same binding, and `"ok"` is usable.
+#[test]
+fn a_reserved_node_hands_the_search_to_the_next_usable_one() {
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RESERVED_THEN_OK).unwrap();
+    let found = discover(&tree).unwrap().unwrap();
+    assert_eq!(found.base, 0x1308_0000);
+    assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
+}
+
+/// The value is a string with its terminating zero, so a value without it, an empty one and one
+/// with an extra zero are not `okay` or `ok`.
+#[test]
+fn only_absent_okay_and_ok_are_usable() {
+    assert!(status_is_okay(None));
+    assert!(status_is_okay(Some(b"okay\0")));
+    assert!(status_is_okay(Some(b"ok\0")));
+    for refused in [
+        &b"disabled\0"[..],
+        b"reserved\0",
+        b"fail\0",
+        b"fail-sss\0",
+        b"okay",
+        b"",
+        b"okay\0\0",
+    ] {
+        assert!(!status_is_okay(Some(refused)), "{refused:?}");
+    }
 }
