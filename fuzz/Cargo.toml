@@ -1,0 +1,27 @@
+# The cargo-fuzz target, in a workspace of its own so that `cargo build` and `cargo test` at the
+# root never build it. It needs nightly: `cargo +nightly fuzz run jh7110_watchdog_discover`.
+
+[package]
+name = "jh7110_watchdog-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+device_tree_blob = "0.1.0"
+libfuzzer-sys = "0.4"
+
+[dependencies.jh7110_watchdog]
+path = ".."
+
+[[bin]]
+name = "jh7110_watchdog_discover"
+path = "fuzz_targets/jh7110_watchdog_discover.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
