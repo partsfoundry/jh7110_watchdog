@@ -173,9 +173,9 @@ fn sixty_seconds_is_two_counts_of_thirty_at_the_oscillator() {
 #[test]
 fn the_longest_reset_is_about_357_seconds_and_longer_is_refused() {
     assert_eq!(maximum_reset_after_seconds(CORE_CLOCK_HERTZ), 357);
-    assert!(load_for(357, CORE_CLOCK_HERTZ).is_some());
-    assert_eq!(load_for(358, CORE_CLOCK_HERTZ), None);
-    assert_eq!(load_for(0, CORE_CLOCK_HERTZ), None);
+    assert!(load_for(357, CORE_CLOCK_HERTZ).is_ok());
+    assert_eq!(load_for(358, CORE_CLOCK_HERTZ), Err(LoadError::TooLarge));
+    assert_eq!(load_for(0, CORE_CLOCK_HERTZ), Err(LoadError::Zero));
 }
 
 /// The failure the measurement exists for: a gated core clock reads a frozen count, and arming
@@ -226,8 +226,8 @@ fn the_control_bits_put_enable_at_bit_0_and_reset_at_bit_1() {
 #[test]
 fn the_largest_count_the_register_holds_is_accepted() {
     let full = 2 * u64::from(u32::MAX);
-    assert_eq!(load_for(full, 1), Some(u32::MAX));
-    assert_eq!(load_for(full + 2, 1), None);
+    assert_eq!(load_for(full, 1), Ok(u32::MAX));
+    assert_eq!(load_for(full + 2, 1), Err(LoadError::TooLarge));
 }
 
 /// A counter on a faster clock than the count assumes resets early, before the caller has stalled.
@@ -238,4 +238,31 @@ fn a_counter_running_fast_is_refused_too() {
         CORE_CLOCK_HERTZ + CORE_CLOCK_HERTZ / 10,
         CORE_CLOCK_HERTZ
     ));
+}
+
+/// A time under two ticks halves to zero, which would reset at once, and a zero rate has no ticks.
+#[test]
+fn a_time_under_two_ticks_is_zero_and_says_so() {
+    assert_eq!(load_for(1, 1), Err(LoadError::Zero));
+    assert_eq!(load_for(60, 0), Err(LoadError::Zero));
+}
+
+/// The product of the time and the rate is checked, so ticks past 64 bits are refused as too
+/// large, not wrapped to a small count.
+#[test]
+fn ticks_past_64_bits_are_too_large() {
+    assert_eq!(load_for(u64::MAX, 2), Err(LoadError::TooLarge));
+}
+
+/// A caller lengthens the time for one refusal and shortens it for the other, so each says which.
+#[test]
+fn each_refusal_says_its_own_cause() {
+    let zero = LoadError::Zero.to_string();
+    let too_large = LoadError::TooLarge.to_string();
+    assert_eq!(zero, "the count for this time and rate is zero");
+    assert_eq!(
+        too_large,
+        "the count for this time and rate does not fit the load register"
+    );
+    assert_ne!(zero, too_large);
 }

@@ -168,18 +168,50 @@ pub const fn disarm_sequence() -> [Access; 3] {
     ]
 }
 
+/// **Why [`load_for`] gives no count.**
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LoadError {
+    /// The time asked for is under two ticks at the rate, so half its ticks is zero, and a zero
+    /// count would reset at once. A rate of zero lands here.
+    Zero,
+    /// The count does not fit the 32-bit load register: the time asked for is longer than
+    /// [`maximum_reset_after_seconds`], or its ticks overflow 64 bits.
+    TooLarge,
+}
+
+impl core::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            LoadError::Zero => "the count for this time and rate is zero",
+            LoadError::TooLarge => {
+                "the count for this time and rate does not fit the load register"
+            }
+        })
+    }
+}
+
+impl core::error::Error for LoadError {}
+
 /// **The count that resets `reset_after_seconds` after the last pet**, at `hertz`: half the ticks,
-/// because the block counts twice. `None` when that is zero or does not fit the 32-bit register.
-#[must_use]
-pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Option<u32> {
+/// because the block counts twice.
+///
+/// # Errors
+///
+/// - [`LoadError::Zero`] when the time is under two ticks at the rate, so half its ticks is zero.
+/// - [`LoadError::TooLarge`] when the count does not fit the 32-bit load register, or the ticks
+///   overflow 64 bits.
+pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadError> {
     let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
-        return None;
+        return Err(LoadError::TooLarge);
     };
     let load = ticks / 2;
-    if load == 0 || load > u32::MAX as u64 {
-        None
+    if load == 0 {
+        Err(LoadError::Zero)
+    } else if load > u32::MAX as u64 {
+        Err(LoadError::TooLarge)
     } else {
-        Some(load as u32)
+        Ok(load as u32)
     }
 }
 
