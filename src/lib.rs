@@ -323,6 +323,73 @@ pub struct Discovered {
     pub clocks_and_resets: ClocksAndResets,
 }
 
+/// **Why [`discover`] refuses a watchdog node it found.** A node that is there and cannot be used
+/// is told apart from no node at all, which is `Ok(None)`. [`DiscoverError::kind`] says which
+/// case; the error of the crate that read the tree, when there is one, is its
+/// [`source`](core::error::Error::source).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DiscoverError {
+    cause: Cause,
+}
+
+/// What a [`DiscoverError`] holds. Private, so a dependency's error type is never part of this
+/// crate's interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Cause {
+    /// The tree could not be read at the node; `None` when it read and gave no `reg`.
+    Tree(Option<device_tree_blob::Error>),
+    /// The node's `clocks` or `resets` are not whole specifiers.
+    ClocksOrResets(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
+}
+
+/// **The case of a [`DiscoverError`].**
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DiscoverErrorKind {
+    /// The tree cannot be read at the watchdog node: the blob is malformed, the node has no
+    /// `reg`, its window sits behind a bus the tree does not translate to a physical address, or
+    /// a clock or reset provider's pointer handle cannot be looked up.
+    UnreadableTree,
+    /// The node's `clocks` or `resets` are not whole specifiers that `jh7110_clock_and_reset`
+    /// reads, so nothing they say is trusted.
+    MalformedClocksOrResets,
+}
+
+impl DiscoverError {
+    /// Which case this is.
+    #[must_use]
+    pub fn kind(&self) -> DiscoverErrorKind {
+        match self.cause {
+            Cause::Tree(_) => DiscoverErrorKind::UnreadableTree,
+            Cause::ClocksOrResets(_) => DiscoverErrorKind::MalformedClocksOrResets,
+        }
+    }
+}
+
+impl core::fmt::Display for DiscoverError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self.kind() {
+            DiscoverErrorKind::UnreadableTree => {
+                "the device tree cannot be read at the watchdog node"
+            }
+            DiscoverErrorKind::MalformedClocksOrResets => {
+                "the watchdog node's clocks or resets list is malformed"
+            }
+        })
+    }
+}
+
+impl core::error::Error for DiscoverError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match &self.cause {
+            Cause::Tree(Some(error)) => Some(error),
+            Cause::Tree(None) => None,
+            Cause::ClocksOrResets(error) => Some(error),
+        }
+    }
+}
+
 /// Whether a node's `status` leaves it usable: absent, `"okay"` or the older `"ok"`. Any other
 /// value, an empty one included, passes the node over.
 fn status_is_okay(status: Option<&[u8]>) -> bool {
@@ -332,34 +399,67 @@ fn status_is_okay(status: Option<&[u8]>) -> bool {
     }
 }
 
-/// **Find the JH7110 watchdog in `tree`**: the first usable node of the upstream binding, in tree
-/// order, then of the vendor's. A node is passed over when its `status` is anything but absent,
-/// `"okay"` or `"ok"`, because firmware that disables or reserves the watchdog owns it; when it has
-/// no `reg`; or when its `clocks` or `resets` are lists that `jh7110_clock_and_reset` refuses. A
-/// node that is passed over hands the search to the next one. `None` when no node is left. There is
-/// no constant to fall back on, because a watchdog nobody described is not one to arm.
+/// **Find the JH7110 watchdog in `tree`**: the first enabled node of the upstream binding, in
+/// tree order, then of the vendor's. A node whose `status` is anything but absent, `"okay"` or
+/// `"ok"` counts as absent, because firmware that disables or reserves the watchdog owns it, and
+/// the search moves to the next node. There is no constant to fall back on, because a watchdog
+/// nobody described is not one to arm.
+///
+/// The three outcomes are kept apart, as a BSD driver's attach keeps a device it found and cannot
+/// use apart from one that is not there:
+///
+/// - `Ok(Some(found))`: an enabled node, with its window and its clocks and resets.
+/// - `Ok(None)`: no enabled watchdog node exists.
+/// - `Err(error)`: an enabled node exists and cannot be used. The search stops at it and tries no
+///   later node, so a broken description is never hidden behind another one.
 ///
 /// # Errors
 ///
-/// Propagates [`device_tree_blob::Error`] if the blob is malformed, and
-/// [`device_tree_blob::ErrorKind::Untranslatable`] if the node's window sits behind a bus the tree
-/// does not translate to a physical address.
+/// - [`DiscoverErrorKind::UnreadableTree`] when the tree cannot be read at the node: the blob is
+///   malformed, the node has no `reg`, its window sits behind a bus the tree does not translate
+///   to a physical address, or a clock or reset provider's pointer handle cannot be looked up.
+/// - [`DiscoverErrorKind::MalformedClocksOrResets`] when the node's `clocks` or `resets` are not
+///   whole specifiers.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::discover;
+///
+/// let blob = include_bytes!(concat!(
+///     env!("CARGO_MANIFEST_DIR"),
+///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"
+/// ));
+/// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
+/// match discover(&tree) {
+///     Ok(Some(found)) => assert_eq!(found.base, 0x1307_0000),
+///     // No watchdog node: the board has none to arm.
+///     Ok(None) => unreachable!("the tree has a watchdog node"),
+///     // A watchdog node that cannot be used: report it, rather than run as if none were there.
+///     Err(error) => panic!("{error} ({:?})", error.kind()),
+/// }
+/// ```
 pub fn discover(
     tree: &device_tree_blob::DeviceTreeBlob<'_>,
-) -> Result<Option<Discovered>, device_tree_blob::Error> {
+) -> Result<Option<Discovered>, DiscoverError> {
+    let unreadable = |error: device_tree_blob::Error| DiscoverError {
+        cause: Cause::Tree(Some(error)),
+    };
     for compatible in [COMPATIBLE_MAINLINE, COMPATIBLE_VENDOR] {
         for node in tree.compatible_nodes(compatible) {
             if !status_is_okay(node.property(b"status")) {
                 continue;
             }
             let mut reg = [device_tree_blob::BusRegion::default(); 1];
-            if node.register_regions(&mut reg)? == 0 {
-                continue;
+            if node.register_regions(&mut reg).map_err(unreadable)? == 0 {
+                return Err(DiscoverError {
+                    cause: Cause::Tree(None),
+                });
             }
             // The window is written to, so its base is the physical address after every `ranges`
             // above the node, and a node no `ranges` places is refused, not armed at its bus
             // address.
-            let window = node.translate_to_root(reg[0])?;
+            let window = node.translate_to_root(reg[0]).map_err(unreadable)?;
             let mut properties = DeviceProperties::new();
             if let Some(clocks) = node.property(b"clocks") {
                 properties = properties.with_clocks(clocks);
@@ -372,10 +472,16 @@ pub fn discover(
                 |phandle, name: &[u8]| tree.pointer_handle_property(phandle, name),
             )) {
                 Ok(found) => found,
-                Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => return Err(source),
+                Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => {
+                    return Err(unreadable(source));
+                }
                 // Lists that are not whole specifiers describe no clock or reset this crate could
-                // trust, so the node is passed over like one with no `reg`.
-                Err(_) => continue,
+                // trust, and the node is there, so it is refused rather than passed over.
+                Err(error) => {
+                    return Err(DiscoverError {
+                        cause: Cause::ClocksOrResets(error),
+                    });
+                }
             };
             return Ok(Some(Discovered {
                 base: window.start(),
