@@ -10,7 +10,8 @@ sentence beside it.
   `reg` or with malformed `clocks` or `resets` is refused rather than passed over, so `Ok(None)`
   means only that no enabled watchdog node exists. `kind()` names one of four causes: an unreadable
   tree, no register window, malformed clocks or malformed resets. The error of the crate that read
-  the tree or the list is the refusal's `source()`. - First version.
+  the tree or the list is the refusal's `source()`.
+- First version.
 
 ## BUGS
 
