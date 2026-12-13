@@ -433,11 +433,10 @@ fn list_cause(
 ///
 /// - `Ok(Some(found))`: an enabled node, with its window and its clocks and resets.
 /// - `Ok(None)`: no enabled watchdog node exists.
-/// - `Err(error)`: an enabled node exists and cannot be used. The search stops at it and tries no
-///   later node, so a broken description is never hidden behind another one.
+/// - `Err(error)`: an enabled node exists and cannot be used. The search stops at it, so a broken
+///   description is never hidden behind a later node.
 ///
 /// # Errors
-///
 /// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, the node's window sits behind
 ///   a bus the tree does not translate to a physical address, or a clock or reset provider's
 ///   pointer handle cannot be looked up.
@@ -450,14 +449,11 @@ fn list_cause(
 /// ```
 /// use jh7110_watchdog::{DiscoverErrorKind, discover};
 ///
-/// let blob = include_bytes!(concat!(
-///     env!("CARGO_MANIFEST_DIR"),
-///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"
-/// ));
+/// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
 /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
 /// match discover(&tree) {
 ///     Ok(Some(found)) => assert_eq!(found.base, 0x1307_0000),
-///     // No watchdog node: the board has none to arm.
 ///     Ok(None) => unreachable!("the tree has a watchdog node"),
 ///     // A watchdog node that cannot be used: report it, rather than run as if none were there.
 ///     Err(error) => match error.kind() {
