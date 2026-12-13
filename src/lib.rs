@@ -75,11 +75,11 @@ pub const CORE_CLOCK_HERTZ: u64 = 24_000_000;
 /// at `0x1307_0000`, the `WDT` row of the technical reference manual's system memory map.
 pub const COMPATIBLE_MAINLINE: &[u8] = b"starfive,jh7110-wdt";
 /// The binding `StarFive`'s U-Boot uses, `wdog@13070000`, which is the tree the `VisionFive` 2's
-/// vendor firmware hands the kernel. Tried second, for the reason
+/// vendor firmware hands the operating system. Tried second, for the reason
 /// `jh7110_clock_and_reset::RegisterWindow` gives.
 pub const COMPATIBLE_VENDOR: &[u8] = b"starfive,dskit-wdt";
 
-/// One register access in a sequence the kernel walks in order.
+/// One register access in a sequence the caller walks in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// Store `value` at `offset`.
@@ -168,22 +168,55 @@ pub const fn disarm_sequence() -> [Access; 3] {
     ]
 }
 
-/// **The count that resets `reset_after_seconds` after the last pet**, at `hertz`: half the ticks,
-/// because the block counts twice. `None` when that is zero or does not fit the 32-bit register.
-#[must_use]
-pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Option<u32> {
-    let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
-        return None;
-    };
-    let load = ticks / 2;
-    if load == 0 || load > u32::MAX as u64 {
-        None
-    } else {
-        Some(load as u32)
+/// **Why [`load_for`] gives no count.**
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LoadError {
+    /// The time asked for is under two ticks at the rate, so half its ticks is zero, and a zero
+    /// count would reset at once. A rate of zero lands here.
+    Zero,
+    /// The count does not fit the 32-bit load register: the time asked for is longer than
+    /// [`maximum_reset_after_seconds`], or its ticks overflow 64 bits.
+    TooLarge,
+}
+
+impl core::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            LoadError::Zero => "the count for this time and rate is zero",
+            LoadError::TooLarge => {
+                "the count for this time and rate does not fit the load register"
+            }
+        })
     }
 }
 
-/// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, for the banner.
+impl core::error::Error for LoadError {}
+
+/// **The count that resets `reset_after_seconds` after the last pet**, at `hertz`: half the ticks,
+/// because the block counts twice.
+///
+/// # Errors
+///
+/// - [`LoadError::Zero`] when the time is under two ticks at the rate, so half its ticks is zero.
+/// - [`LoadError::TooLarge`] when the count does not fit the 32-bit load register, or the ticks
+///   overflow 64 bits.
+pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadError> {
+    let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
+        return Err(LoadError::TooLarge);
+    };
+    let load = ticks / 2;
+    if load == 0 {
+        Err(LoadError::Zero)
+    } else if load > u32::MAX as u64 {
+        Err(LoadError::TooLarge)
+    } else {
+        Ok(load as u32)
+    }
+}
+
+/// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, rounded down.
+/// Zero when `hertz` is zero.
 #[must_use]
 pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
     if hertz == 0 {
@@ -201,8 +234,8 @@ pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
     2 * u32::MAX as u64 / hertz
 }
 
-/// **The counter's rate as measured**: it fell from `before` to `after` while the kernel's own
-/// timer advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
+/// **The counter's rate as measured**: it fell from `before` to `after` while a timer the caller
+/// trusts advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
 /// reloaded), measures zero. A rate past `u64::MAX` answers `u64::MAX`.
 #[must_use]
 pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: u64) -> u64 {
@@ -290,10 +323,21 @@ pub struct Discovered {
     pub clocks_and_resets: ClocksAndResets,
 }
 
-/// **Find the JH7110 watchdog in `tree`**, the upstream binding first, then the vendor's. `None`
-/// when the tree names neither, or names one with no `reg` or with `clocks` or `resets` that
-/// `jh7110_clock_and_reset` refuses: there is no constant to fall back on, because a watchdog
-/// nobody described is not one to arm.
+/// Whether a node's `status` leaves it usable: absent, `"okay"` or the older `"ok"`. Any other
+/// value, an empty one included, passes the node over.
+fn status_is_okay(status: Option<&[u8]>) -> bool {
+    match status {
+        None => true,
+        Some(value) => value == b"okay\0" || value == b"ok\0",
+    }
+}
+
+/// **Find the JH7110 watchdog in `tree`**: the first usable node of the upstream binding, in tree
+/// order, then of the vendor's. A node is passed over when its `status` is anything but absent,
+/// `"okay"` or `"ok"`, because firmware that disables or reserves the watchdog owns it; when it has
+/// no `reg`; or when its `clocks` or `resets` are lists that `jh7110_clock_and_reset` refuses. A
+/// node that is passed over hands the search to the next one. `None` when no node is left. There is
+/// no constant to fall back on, because a watchdog nobody described is not one to arm.
 ///
 /// # Errors
 ///
@@ -304,39 +348,42 @@ pub fn discover(
     tree: &device_tree_blob::DeviceTreeBlob<'_>,
 ) -> Result<Option<Discovered>, device_tree_blob::Error> {
     for compatible in [COMPATIBLE_MAINLINE, COMPATIBLE_VENDOR] {
-        let Some(node) = tree.find_compatible(compatible) else {
-            continue;
-        };
-        let mut reg = [device_tree_blob::BusRegion::default(); 1];
-        if node.register_regions(&mut reg)? == 0 {
-            continue;
+        for node in tree.compatible_nodes(compatible) {
+            if !status_is_okay(node.property(b"status")) {
+                continue;
+            }
+            let mut reg = [device_tree_blob::BusRegion::default(); 1];
+            if node.register_regions(&mut reg)? == 0 {
+                continue;
+            }
+            // The window is written to, so its base is the physical address after every `ranges`
+            // above the node, and a node no `ranges` places is refused, not armed at its bus
+            // address.
+            let window = node.translate_to_root(reg[0])?;
+            let mut properties = DeviceProperties::new();
+            if let Some(clocks) = node.property(b"clocks") {
+                properties = properties.with_clocks(clocks);
+            }
+            if let Some(resets) = node.property(b"resets") {
+                properties = properties.with_resets(resets);
+            }
+            let clocks_and_resets = match ClocksAndResets::from_specifiers(DeviceSpecifiers::new(
+                properties,
+                |phandle, name: &[u8]| tree.pointer_handle_property(phandle, name),
+            )) {
+                Ok(found) => found,
+                Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => return Err(source),
+                // Lists that are not whole specifiers describe no clock or reset this crate could
+                // trust, so the node is passed over like one with no `reg`.
+                Err(_) => continue,
+            };
+            return Ok(Some(Discovered {
+                base: window.start(),
+                size_bytes: window.size_bytes(),
+                compatible,
+                clocks_and_resets,
+            }));
         }
-        // The window is written to, so its base is the physical address after every `ranges`
-        // above the node, and a node no `ranges` places is refused, not armed at its bus address.
-        let window = node.translate_to_root(reg[0])?;
-        let mut properties = DeviceProperties::new();
-        if let Some(clocks) = node.property(b"clocks") {
-            properties = properties.with_clocks(clocks);
-        }
-        if let Some(resets) = node.property(b"resets") {
-            properties = properties.with_resets(resets);
-        }
-        let clocks_and_resets = match ClocksAndResets::from_specifiers(DeviceSpecifiers::new(
-            properties,
-            |phandle, name: &[u8]| tree.pointer_handle_property(phandle, name),
-        )) {
-            Ok(found) => found,
-            Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => return Err(source),
-            // Lists that are not whole specifiers describe no clock or reset this crate could
-            // trust, so the node is passed over like one with no `reg`.
-            Err(_) => continue,
-        };
-        return Ok(Some(Discovered {
-            base: window.start(),
-            size_bytes: window.size_bytes(),
-            compatible,
-            clocks_and_resets,
-        }));
     }
     Ok(None)
 }

@@ -6,6 +6,9 @@ use super::*;
 
 const RADON: &[u8] = include_bytes!("../tests/fixtures/jh7110-watchdog-radon.dtb");
 const MAINLINE: &[u8] = include_bytes!("../tests/fixtures/jh7110-watchdog-mainline.dtb");
+const DISABLED: &[u8] = include_bytes!("../tests/fixtures/jh7110-watchdog-disabled.dtb");
+const RESERVED_THEN_OK: &[u8] =
+    include_bytes!("../tests/fixtures/jh7110-watchdog-reserved-then-ok.dtb");
 const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("../tests/fixtures/qemu-riscv64-virt.dtb");
 
 /// The binding radon's firmware uses is not the upstream one, and its clocks and resets come from
@@ -70,7 +73,8 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
     assert_eq!((found.skipped, found.truncated), (0, true));
 }
 
-/// No constant fallback: the soak must say NOT ARMED here rather than store to `0x1307_0000`.
+/// No constant fallback: a caller finds nothing here, rather than an address to store to at
+/// `0x1307_0000`.
 #[test]
 fn qemus_virt_board_has_no_watchdog_and_nothing_is_invented() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
@@ -172,13 +176,13 @@ fn sixty_seconds_is_two_counts_of_thirty_at_the_oscillator() {
 #[test]
 fn the_longest_reset_is_about_357_seconds_and_longer_is_refused() {
     assert_eq!(maximum_reset_after_seconds(CORE_CLOCK_HERTZ), 357);
-    assert!(load_for(357, CORE_CLOCK_HERTZ).is_some());
-    assert_eq!(load_for(358, CORE_CLOCK_HERTZ), None);
-    assert_eq!(load_for(0, CORE_CLOCK_HERTZ), None);
+    assert!(load_for(357, CORE_CLOCK_HERTZ).is_ok());
+    assert_eq!(load_for(358, CORE_CLOCK_HERTZ), Err(LoadError::TooLarge));
+    assert_eq!(load_for(0, CORE_CLOCK_HERTZ), Err(LoadError::Zero));
 }
 
 /// The failure the measurement exists for: a gated core clock reads a frozen count, and arming
-/// it would print ARMED over a timer that can never fire.
+/// it would leave a timer that can never fire.
 #[test]
 fn a_halted_or_reloaded_counter_measures_zero_and_is_refused() {
     assert_eq!(measured_hertz(5_000, 5_000, 400_000, 4_000_000), 0);
@@ -225,11 +229,11 @@ fn the_control_bits_put_enable_at_bit_0_and_reset_at_bit_1() {
 #[test]
 fn the_largest_count_the_register_holds_is_accepted() {
     let full = 2 * u64::from(u32::MAX);
-    assert_eq!(load_for(full, 1), Some(u32::MAX));
-    assert_eq!(load_for(full + 2, 1), None);
+    assert_eq!(load_for(full, 1), Ok(u32::MAX));
+    assert_eq!(load_for(full + 2, 1), Err(LoadError::TooLarge));
 }
 
-/// A counter on a faster clock than the count assumes resets early, before the soak has stalled.
+/// A counter on a faster clock than the count assumes resets early, before the caller has stalled.
 #[test]
 fn a_counter_running_fast_is_refused_too() {
     assert!(!rate_agrees(2 * CORE_CLOCK_HERTZ, CORE_CLOCK_HERTZ));
@@ -237,4 +241,68 @@ fn a_counter_running_fast_is_refused_too() {
         CORE_CLOCK_HERTZ + CORE_CLOCK_HERTZ / 10,
         CORE_CLOCK_HERTZ
     ));
+}
+
+/// A time under two ticks halves to zero, which would reset at once, and a zero rate has no ticks.
+#[test]
+fn a_time_under_two_ticks_is_zero_and_says_so() {
+    assert_eq!(load_for(1, 1), Err(LoadError::Zero));
+    assert_eq!(load_for(60, 0), Err(LoadError::Zero));
+}
+
+/// The product of the time and the rate is checked, so ticks past 64 bits are refused as too
+/// large, not wrapped to a small count.
+#[test]
+fn ticks_past_64_bits_are_too_large() {
+    assert_eq!(load_for(u64::MAX, 2), Err(LoadError::TooLarge));
+}
+
+/// A caller lengthens the time for one refusal and shortens it for the other, so each says which.
+#[test]
+fn each_refusal_says_its_own_cause() {
+    let zero = LoadError::Zero.to_string();
+    let too_large = LoadError::TooLarge.to_string();
+    assert_eq!(zero, "the count for this time and rate is zero");
+    assert_eq!(
+        too_large,
+        "the count for this time and rate does not fit the load register"
+    );
+    assert_ne!(zero, too_large);
+}
+
+/// Firmware that disables the watchdog owns it, and arming it would reset the board under the
+/// firmware.
+#[test]
+fn a_disabled_watchdog_is_passed_over() {
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(DISABLED).unwrap();
+    assert_eq!(discover(&tree).unwrap(), None);
+}
+
+/// A node passed over hands the search to the next node of the same binding, and `"ok"` is usable.
+#[test]
+fn a_reserved_node_hands_the_search_to_the_next_usable_one() {
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RESERVED_THEN_OK).unwrap();
+    let found = discover(&tree).unwrap().unwrap();
+    assert_eq!(found.base, 0x1308_0000);
+    assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
+}
+
+/// The value is a string with its terminating zero, so a value without it, an empty one and one
+/// with an extra zero are not `okay` or `ok`.
+#[test]
+fn only_absent_okay_and_ok_are_usable() {
+    assert!(status_is_okay(None));
+    assert!(status_is_okay(Some(b"okay\0")));
+    assert!(status_is_okay(Some(b"ok\0")));
+    for refused in [
+        &b"disabled\0"[..],
+        b"reserved\0",
+        b"fail\0",
+        b"fail-sss\0",
+        b"okay",
+        b"",
+        b"okay\0\0",
+    ] {
+        assert!(!status_is_okay(Some(refused)), "{refused:?}");
+    }
 }

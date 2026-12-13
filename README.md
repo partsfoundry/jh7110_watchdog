@@ -43,26 +43,114 @@ assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
 physical base and size, the binding that matched, and the node's clocks and resets as steps for
 `jh7110_clock_and_reset`. It tries the mainline binding `starfive,jh7110-wdt` first, then the
 vendor's `starfive,dskit-wdt`. A tree that names neither answers `None`, and there is no fixed
-address to fall back on.
+address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
+`ok`, so a watchdog the firmware disabled or reserved is never armed.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
 the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `CORE_CLOCK_HERTZ`.
 
 ## What is proven
 
-Nothing yet: the crate has no Kani harness. Its host tests pin the register layout, each
-sequence, the timing arithmetic and discovery over three device trees.
+Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch under
+`falsifications/` that makes it fail at its own assertion, that:
 
-## Building and testing
+- every count `load_for` answers is not zero, and its two countdowns together fill the ticks asked
+  for, never past them and at most one tick short;
+- the longest reset `maximum_reset_after_seconds` names is always a time `load_for` accepts;
+- a measured rate never overflows, and a counter that stood still or reloaded measures zero;
+- the rate a count was computed for always agrees with itself, and from 20 hertz up a halted
+  counter never agrees with a running one;
+- arming unlocks first and locks last, writes the count to `LOAD`, and starts the counter only
+  after that write;
+- each refusal from `load_for` names its own cause: `Zero` exactly when the ticks fit 64 bits and
+  halve to zero, and `TooLarge` exactly when they overflow 64 bits or halve past the 32-bit
+  register.
+
+The host tests pin the register layout, each sequence, the timing arithmetic, and discovery over
+the five device trees in `tests/fixtures`.
+
+## Build, test and prove
+
+You need `git` and a Rust toolchain installed with [rustup](https://rustup.rs), at or above the
+minimum version at the foot of this page. `cargo test` links host binaries, so it also needs a C
+linker such as `cc`, which rustup does not install; on Debian or Ubuntu, the `build-essential`
+package gives one. Get the source and build from its top directory:
 
 ```sh
+git clone https://github.com/partsfoundry/jh7110_watchdog
+cd jh7110_watchdog
 cargo build
 cargo test
 rustup target add riscv64imac-unknown-none-elf aarch64-unknown-none-softfloat x86_64-unknown-none
 cargo build --lib --target riscv64imac-unknown-none-elf
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target x86_64-unknown-none
 ```
 
-The continuous integration builds the library for all three bare-metal targets above.
+The crate has no features, so a plain `cargo test` runs every test. CI runs the three bare-metal
+builds.
+
+### Running the proofs
+
+The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
+kani-verifier --version 0.68.0`, then `cargo kani setup`. Setup downloads a model checker and the
+nightly toolchain Kani builds with, so both need network access. CI uses version 0.68.0. Then run
+every harness:
+
+```sh
+cargo kani
+```
+
+The six harnesses take about a minute and peak under 200 megabytes of memory, as
+`/usr/bin/time -v cargo kani` measured on an x86_64 Linux host. To run one harness, give its full
+path, because `--exact` refuses a bare name:
+
+```sh
+cargo kani --harness verification::a_refused_count_names_its_cause --exact
+```
+
+A passing run prints lines that look alarming and mean nothing:
+
+- A warning, `warning: use of an unstable feature`, for the `#![feature(register_tool)]` that Kani
+  adds to the crate.
+- A warning, `warning: Found the following unsupported constructs:`, which lists `caller_location
+  (1)` and `foreign function (1)`. It adds that verification fails if one is reachable, and none
+  is.
+- A check that reads `Status: UNREACHABLE`, in the library code under the harness: a path Kani
+  proved cannot run.
+- Lines that read `aborting path on assume(false)`, paths Kani discards on purpose, for example
+  where a harness assumes a condition.
+- A check whose description reads `internal error: entered unreachable code`, in Kani's own
+  library, with `Status: SUCCESS`.
+
+The answer is the last line, `Complete - 6 successfully verified harnesses, 0 failures, 6 total.`,
+and `cargo kani` exits 0.
+
+### Running one falsification patch
+
+Each file in `falsifications/` applies a small defect that turns its harness red. Apply one from
+the top directory of a git checkout and confirm the proof fails. Then revert it:
+
+```sh
+git apply -p1 falsifications/verification.a_refused_count_names_its_cause.patch
+cargo kani --harness verification::a_refused_count_names_its_cause --exact
+git checkout -- src
+```
+
+The failing run prints `VERIFICATION:- FAILED` and ends with `Complete - 0 successfully verified
+harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
+
+### Depending on it
+
+The crate is not on crates.io yet. Until it is, a project depends on it by git:
+
+```toml
+[dependencies]
+jh7110_watchdog = { git = "https://github.com/partsfoundry/jh7110_watchdog" }
+```
+
+The build fetches the crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`,
+from crates.io, so the first build needs network access.
 
 ## Sources
 
@@ -87,8 +175,16 @@ The continuous integration builds the library for all three bare-metal targets a
 
 ## Minimum Rust version
 
-Rust 1.88. Check it with `rustup toolchain install 1.88 --profile minimal`, then
-`cargo +1.88 test` and `cargo +1.88 build --lib --target riscv64imac-unknown-none-elf`.
+Rust 1.88. To check it:
+
+```sh
+rustup toolchain install 1.88 --profile minimal
+rustup target add --toolchain 1.88 riscv64imac-unknown-none-elf
+cargo +1.88 test
+cargo +1.88 build --lib --target riscv64imac-unknown-none-elf
+```
+
+The proofs use Kani's own toolchain, not this one.
 
 ## License
 
