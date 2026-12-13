@@ -44,9 +44,9 @@ base and size, the binding that matched, and the node's clocks and resets as ste
 `jh7110_clock_and_reset`. It tries the mainline binding `starfive,jh7110-wdt` first, then the
 vendor's `starfive,dskit-wdt`. A tree that names neither answers `Ok(None)`, and there is no fixed
 address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
-`ok`, so a watchdog the firmware disabled or reserved is never armed. A node that is there and
-cannot be used (a tree that cannot be read at it, no `reg`, or `clocks` or `resets` that are not
-whole specifiers) is refused with a `DiscoverError` whose `kind()` names the cause. The error that
+`ok`, so a watchdog the firmware disabled or reserved is never armed. It refuses a node that is there
+but unusable (a tree it fails to read at the node, no `reg`, or `clocks` or `resets` that are not
+whole specifiers) with a `DiscoverError` whose `kind()` names the cause. The error that
 read the tree or the list is its `source()`.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
@@ -61,7 +61,7 @@ Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch
   for, never past them and at most one tick short;
 - the longest reset `maximum_reset_after_seconds` names is always a time `load_for` accepts;
 - a measured rate never overflows, and a counter that stood still or reloaded measures zero;
-- the rate a count was computed for always agrees with itself, and from 20 hertz up a halted
+- the rate `load_for` computes a count for always agrees with itself, and from 20 hertz up a halted
   counter never agrees with a running one;
 - arming unlocks first and locks last, writes the count to `LOAD`, and starts the counter only
   after that write;
@@ -174,7 +174,7 @@ from crates.io, so the first build needs network access.
 - `CORE_CLOCK_HERTZ` is the clock tree's rate as the sources give it, not a reading; `rate_agrees`
   checks it against a measurement.
 - A pet has run on hardware only with the count near full. Clearing a pending first expiry is
-  unseen; it relies on `SP805` reloading the count when the interrupt is cleared.
+  unseen; it relies on `SP805` reloading the count when a write clears the interrupt.
 
 ## Minimum Rust version
 
