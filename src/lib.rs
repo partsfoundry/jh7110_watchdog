@@ -283,9 +283,9 @@ impl ClocksAndResets {
     }
 
     /// The steps `specifiers` names, or its first error.
-    fn from_specifiers<'a, E>(
-        specifiers: impl Iterator<Item = Result<DeviceSpecifier<'a>, jh7110_clock_and_reset::Error<E>>>,
-    ) -> Result<Self, jh7110_clock_and_reset::Error<E>> {
+    fn from_specifiers<'a, F>(
+        specifiers: impl Iterator<Item = Result<DeviceSpecifier<'a>, F>>,
+    ) -> Result<Self, F> {
         let mut found = ClocksAndResets {
             steps: [Step::EnableClock(ClockId::new(0)); MAXIMUM_STEPS],
             step_entries: 0,
@@ -323,6 +323,84 @@ pub struct Discovered {
     pub clocks_and_resets: ClocksAndResets,
 }
 
+/// **Why [`discover`] refuses a watchdog node it found.** A node that is there and cannot be used
+/// is told apart from no node at all, which is `Ok(None)`. [`DiscoverError::kind`] says which
+/// case; the error of the crate that read the tree, when there is one, is its
+/// [`source`](core::error::Error::source).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DiscoverError {
+    cause: Cause,
+}
+
+/// What a [`DiscoverError`] holds. Private, so a dependency's error type is never part of this
+/// crate's interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Cause {
+    /// The tree could not be read at the node.
+    Tree(device_tree_blob::Error),
+    /// An enabled node has no `reg`.
+    NoRegisterWindow,
+    /// The node's `clocks` are not whole specifiers.
+    Clocks(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
+    /// The node's `resets` are not whole specifiers.
+    Resets(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
+}
+
+/// **The case of a [`DiscoverError`].**
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DiscoverErrorKind {
+    /// The blob is malformed, the node's window sits behind a bus the tree does not translate to a
+    /// physical address, or a clock or reset provider's pointer handle cannot be looked up. The
+    /// device tree crate's error is the source.
+    UnreadableTree,
+    /// An enabled node has no `reg`. There is no source.
+    NoRegisterWindow,
+    /// The node's `clocks` are not whole specifiers, so nothing the list says is trusted.
+    /// `jh7110_clock_and_reset`'s error is the source.
+    MalformedClocks,
+    /// The node's `resets` are not whole specifiers, so nothing the list says is trusted.
+    /// `jh7110_clock_and_reset`'s error is the source.
+    MalformedResets,
+}
+
+impl DiscoverError {
+    /// Which case this is.
+    #[must_use]
+    pub fn kind(&self) -> DiscoverErrorKind {
+        match self.cause {
+            Cause::Tree(_) => DiscoverErrorKind::UnreadableTree,
+            Cause::NoRegisterWindow => DiscoverErrorKind::NoRegisterWindow,
+            Cause::Clocks(_) => DiscoverErrorKind::MalformedClocks,
+            Cause::Resets(_) => DiscoverErrorKind::MalformedResets,
+        }
+    }
+}
+
+impl core::fmt::Display for DiscoverError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self.kind() {
+            DiscoverErrorKind::UnreadableTree => {
+                "the device tree cannot be read at the watchdog node"
+            }
+            DiscoverErrorKind::NoRegisterWindow => "the watchdog node has no register window",
+            DiscoverErrorKind::MalformedClocks => "the watchdog node's clocks list is malformed",
+            DiscoverErrorKind::MalformedResets => "the watchdog node's resets list is malformed",
+        })
+    }
+}
+
+impl core::error::Error for DiscoverError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match &self.cause {
+            Cause::Tree(error) => Some(error),
+            Cause::NoRegisterWindow => None,
+            Cause::Clocks(error) | Cause::Resets(error) => Some(error),
+        }
+    }
+}
+
 /// Whether a node's `status` leaves it usable: absent, `"okay"` or the older `"ok"`. Any other
 /// value, an empty one included, passes the node over.
 fn status_is_okay(status: Option<&[u8]>) -> bool {
@@ -332,51 +410,101 @@ fn status_is_okay(status: Option<&[u8]>) -> bool {
     }
 }
 
-/// **Find the JH7110 watchdog in `tree`**: the first usable node of the upstream binding, in tree
-/// order, then of the vendor's. A node is passed over when its `status` is anything but absent,
-/// `"okay"` or `"ok"`, because firmware that disables or reserves the watchdog owns it; when it has
-/// no `reg`; or when its `clocks` or `resets` are lists that `jh7110_clock_and_reset` refuses. A
-/// node that is passed over hands the search to the next one. `None` when no node is left. There is
-/// no constant to fall back on, because a watchdog nobody described is not one to arm.
+/// The cause of a refused `clocks` or `resets` list: a failed pointer handle lookup is the
+/// tree's, and any other refusal is the list's own, which `list` wraps.
+fn list_cause(
+    error: jh7110_clock_and_reset::Error<device_tree_blob::Error>,
+    list: fn(jh7110_clock_and_reset::Error<device_tree_blob::Error>) -> Cause,
+) -> Cause {
+    match error {
+        jh7110_clock_and_reset::Error::Lookup { source, .. } => Cause::Tree(source),
+        error => list(error),
+    }
+}
+
+/// **Find the JH7110 watchdog in `tree`**: the first enabled node of the upstream binding, in
+/// tree order, then of the vendor's. A node whose `status` is anything but absent, `"okay"` or
+/// `"ok"` counts as absent, because firmware that disables or reserves the watchdog owns it, and
+/// the search moves to the next node. There is no constant to fall back on, because a watchdog
+/// nobody described is not one to arm.
+///
+/// The three outcomes are kept apart, as a BSD driver's attach keeps a device it found and cannot
+/// use apart from one that is not there:
+///
+/// - `Ok(Some(found))`: an enabled node, with its window and its clocks and resets.
+/// - `Ok(None)`: no enabled watchdog node exists.
+/// - `Err(error)`: an enabled node exists and cannot be used. The search stops at it, so a broken
+///   description is never hidden behind a later node.
 ///
 /// # Errors
+/// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, the node's window sits behind
+///   a bus the tree does not translate to a physical address, or a clock or reset provider's
+///   pointer handle cannot be looked up.
+/// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node has no `reg`.
+/// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
+/// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
 ///
-/// Propagates [`device_tree_blob::Error`] if the blob is malformed, and
-/// [`device_tree_blob::ErrorKind::Untranslatable`] if the node's window sits behind a bus the tree
-/// does not translate to a physical address.
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{DiscoverErrorKind, discover};
+///
+/// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
+/// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
+/// match discover(&tree) {
+///     Ok(Some(found)) => assert_eq!(found.base, 0x1307_0000),
+///     Ok(None) => unreachable!("the tree has a watchdog node"),
+///     // A watchdog node that cannot be used: report it, rather than run as if none were there.
+///     Err(error) => match error.kind() {
+///         DiscoverErrorKind::NoRegisterWindow => panic!("{error}"),
+///         _ => panic!("{error}: {:?}", core::error::Error::source(&error)),
+///     },
+/// }
+/// ```
 pub fn discover(
     tree: &device_tree_blob::DeviceTreeBlob<'_>,
-) -> Result<Option<Discovered>, device_tree_blob::Error> {
+) -> Result<Option<Discovered>, DiscoverError> {
+    let unreadable = |error: device_tree_blob::Error| DiscoverError {
+        cause: Cause::Tree(error),
+    };
     for compatible in [COMPATIBLE_MAINLINE, COMPATIBLE_VENDOR] {
         for node in tree.compatible_nodes(compatible) {
             if !status_is_okay(node.property(b"status")) {
                 continue;
             }
             let mut reg = [device_tree_blob::BusRegion::default(); 1];
-            if node.register_regions(&mut reg)? == 0 {
-                continue;
+            if node.register_regions(&mut reg).map_err(unreadable)? == 0 {
+                return Err(DiscoverError {
+                    cause: Cause::NoRegisterWindow,
+                });
             }
             // The window is written to, so its base is the physical address after every `ranges`
             // above the node, and a node no `ranges` places is refused, not armed at its bus
             // address.
-            let window = node.translate_to_root(reg[0])?;
-            let mut properties = DeviceProperties::new();
-            if let Some(clocks) = node.property(b"clocks") {
-                properties = properties.with_clocks(clocks);
-            }
-            if let Some(resets) = node.property(b"resets") {
-                properties = properties.with_resets(resets);
-            }
-            let clocks_and_resets = match ClocksAndResets::from_specifiers(DeviceSpecifiers::new(
-                properties,
-                |phandle, name: &[u8]| tree.pointer_handle_property(phandle, name),
-            )) {
-                Ok(found) => found,
-                Err(jh7110_clock_and_reset::Error::Lookup { source, .. }) => return Err(source),
-                // Lists that are not whole specifiers describe no clock or reset this crate could
-                // trust, so the node is passed over like one with no `reg`.
-                Err(_) => continue,
+            let window = node.translate_to_root(reg[0]).map_err(unreadable)?;
+            let lookup = |pointer_handle: u32, name: &[u8]| {
+                tree.pointer_handle_property(pointer_handle, name)
             };
+            let mut clocks = DeviceProperties::new();
+            if let Some(list) = node.property(b"clocks") {
+                clocks = clocks.with_clocks(list);
+            }
+            let mut resets = DeviceProperties::new();
+            if let Some(list) = node.property(b"resets") {
+                resets = resets.with_resets(list);
+            }
+            // Each list is walked on its own, clocks first, so a refusal names its list. A list
+            // that is not whole specifiers describes no clock or reset this crate could trust,
+            // and the node is there, so it is refused rather than passed over.
+            let specifiers =
+                DeviceSpecifiers::new(clocks, lookup)
+                    .map(|specifier| specifier.map_err(|error| list_cause(error, Cause::Clocks)))
+                    .chain(DeviceSpecifiers::new(resets, lookup).map(|specifier| {
+                        specifier.map_err(|error| list_cause(error, Cause::Resets))
+                    }));
+            let clocks_and_resets = ClocksAndResets::from_specifiers(specifiers)
+                .map_err(|cause| DiscoverError { cause })?;
             return Ok(Some(Discovered {
                 base: window.start(),
                 size_bytes: window.size_bytes(),

@@ -63,7 +63,7 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
     assert_eq!((found.skipped, found.truncated), (1, false));
 
     let five = (1..=5).map(system);
-    let found = ClocksAndResets::from_specifiers::<()>(five).unwrap();
+    let found = ClocksAndResets::from_specifiers(five).unwrap();
     assert_eq!(
         found.plan().steps(),
         (1..=4)
@@ -74,27 +74,150 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
 }
 
 /// No constant fallback: a caller finds nothing here, rather than an address to store to at
-/// `0x1307_0000`.
+/// `0x1307_0000`. `Ok(None)` is no watchdog node, and nothing else.
 #[test]
 fn qemus_virt_board_has_no_watchdog_and_nothing_is_invented() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     assert_eq!(discover(&tree).unwrap(), None);
 }
 
-/// **A watchdog whose `clocks` are not whole specifiers is passed over, not armed**: nothing the
-/// list says is trusted. The fixture's list is cut by its last cell, a no-operation token in its
-/// place.
-#[test]
-fn a_watchdog_with_a_partial_clock_list_is_passed_over() {
+/// The mainline fixture with the two-cell list that starts at `first_number` cut by its last cell,
+/// a no-operation token in its place.
+fn with_list_cut(first_number: u8) -> Vec<u8> {
     let mut blob = MAINLINE.to_vec();
     let at = blob
         .windows(16)
-        .position(|w| w[..4] == [0, 0, 0, 16] && w[12..16] == [0, 0, 0, 122])
-        .expect("the fixture lists two clocks");
+        .position(|w| w[..4] == [0, 0, 0, 16] && w[12..16] == [0, 0, 0, first_number])
+        .expect("the fixture lists two");
     blob[at + 3] = 12;
     blob[at + 20..at + 24].copy_from_slice(&[0, 0, 0, 4]);
+    blob
+}
+
+/// The mainline fixture with the watchdog's `reg` property replaced by no-operation tokens.
+fn without_window() -> Vec<u8> {
+    let mut blob = MAINLINE.to_vec();
+    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let at = blob
+        .windows(16)
+        .position(|w| w == value)
+        .expect("the fixture has the watchdog's window");
+    for token in blob[at - 12..at + 16].as_chunks_mut::<4>().0.iter_mut() {
+        *token = [0, 0, 0, 4];
+    }
+    blob
+}
+
+/// The mainline fixture with the `soc` node's empty `ranges` replaced by no-operation tokens.
+fn without_bus_ranges() -> Vec<u8> {
+    let mut blob = MAINLINE.to_vec();
+    let strings = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
+    let name = blob[strings..]
+        .windows(7)
+        .position(|w| w == b"ranges\0")
+        .expect("the fixture names `ranges`");
+    let mut property = Vec::new();
+    property.extend_from_slice(&[0, 0, 0, 3]);
+    property.extend_from_slice(&[0, 0, 0, 0]);
+    property.extend_from_slice(&u32::try_from(name).unwrap().to_be_bytes());
+    let at = blob
+        .windows(12)
+        .position(|w| w == property)
+        .expect("the fixture has an empty `ranges`");
+    for token in blob[at..at + 12].as_chunks_mut::<4>().0.iter_mut() {
+        *token = [0, 0, 0, 4];
+    }
+    blob
+}
+
+/// **A watchdog whose `clocks` are not whole specifiers is refused, not passed over and not
+/// armed**: the node is there, and nothing its list says is trusted. The fixture's list is cut by
+/// its last cell, a no-operation token in its place.
+#[test]
+fn a_watchdog_with_a_partial_clock_list_is_refused() {
+    let blob = with_list_cut(122);
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
-    assert_eq!(discover(&tree).unwrap(), None);
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::MalformedClocks);
+    let source = core::error::Error::source(&error).unwrap();
+    let source = source
+        .downcast_ref::<jh7110_clock_and_reset::Error<device_tree_blob::Error>>()
+        .unwrap();
+    assert!(matches!(
+        source,
+        jh7110_clock_and_reset::Error::PartialSpecifier {
+            property: "clocks",
+            ..
+        }
+    ));
+}
+
+/// The same refusal for a `resets` list cut by its last cell.
+#[test]
+fn a_watchdog_with_a_partial_reset_list_is_refused() {
+    let blob = with_list_cut(109);
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::MalformedResets);
+    let source = core::error::Error::source(&error).unwrap();
+    let source = source
+        .downcast_ref::<jh7110_clock_and_reset::Error<device_tree_blob::Error>>()
+        .unwrap();
+    assert!(matches!(
+        source,
+        jh7110_clock_and_reset::Error::PartialSpecifier {
+            property: "resets",
+            ..
+        }
+    ));
+}
+
+/// A node with no `reg` is there and gives no window, so it is refused, with no source.
+#[test]
+fn a_watchdog_with_no_window_is_refused() {
+    let blob = without_window();
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::NoRegisterWindow);
+    assert!(core::error::Error::source(&error).is_none());
+}
+
+/// The device tree crate's error is reachable through `source()`, and only there.
+#[test]
+fn a_tree_error_keeps_its_source() {
+    let blob = without_bus_ranges();
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::UnreadableTree);
+    let source = core::error::Error::source(&error).unwrap();
+    let source = source.downcast_ref::<device_tree_blob::Error>().unwrap();
+    assert_eq!(source.kind(), device_tree_blob::ErrorKind::Untranslatable);
+}
+
+/// A caller reports each refusal differently, so each says its own cause.
+#[test]
+fn each_discover_refusal_says_its_own_cause() {
+    let say = |blob: Vec<u8>| {
+        let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+        discover(&tree).unwrap_err().to_string()
+    };
+    let says = [
+        say(with_list_cut(122)),
+        say(with_list_cut(109)),
+        say(without_window()),
+        say(without_bus_ranges()),
+    ];
+    assert_eq!(
+        says,
+        [
+            "the watchdog node's clocks list is malformed",
+            "the watchdog node's resets list is malformed",
+            "the watchdog node has no register window",
+            "the device tree cannot be read at the watchdog node",
+        ]
+    );
+    let distinct: std::collections::BTreeSet<_> = says.iter().collect();
+    assert_eq!(distinct.len(), 4);
 }
 
 /// A write before the unlock is silently dropped by the block, and a sequence that ends
