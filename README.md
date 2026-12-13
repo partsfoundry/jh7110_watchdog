@@ -39,14 +39,15 @@ assert_eq!(window[jh7110_watchdog::LOAD / 4], load);
 assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
 ```
 
-`discover` reads a flattened device tree with `device_tree_blob` and answers the window's
-physical base and size, the binding that matched, and the node's clocks and resets as steps for
+`discover` reads a flattened device tree with `device_tree_blob` and answers the window's physical
+base and size, the binding that matched, and the node's clocks and resets as steps for
 `jh7110_clock_and_reset`. It tries the mainline binding `starfive,jh7110-wdt` first, then the
 vendor's `starfive,dskit-wdt`. A tree that names neither answers `Ok(None)`, and there is no fixed
-address to fall back on. A node that is there and cannot be used (no window, a window the tree
-does not translate, or `clocks` or `resets` that are not whole specifiers) is refused with a
-`DiscoverError` whose `kind()` says which. The error that read the tree is its `source()`. It
-passes over a node whose `status` is anything but absent, `okay` or `ok`, so a watchdog the firmware disabled or reserved is never armed.
+address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
+`ok`, so a watchdog the firmware disabled or reserved is never armed. A node that is there and
+cannot be used (no window, a window the tree does not translate, or `clocks` or `resets` that are
+not whole specifiers) is refused with a `DiscoverError` whose `kind()` says which. The error that
+read the tree is its `source()`.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
 the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `CORE_CLOCK_HERTZ`.
