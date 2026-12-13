@@ -13,7 +13,7 @@ use super::*;
 fn the_count_never_resets_later_than_asked() {
     let seconds: u64 = kani::any();
     let hertz: u64 = kani::any();
-    if let Some(load) = load_for(seconds, hertz) {
+    if let Ok(load) = load_for(seconds, hertz) {
         let ticks = seconds * hertz;
         let both_countdowns = 2 * u64::from(load);
         assert!(load != 0);
@@ -30,7 +30,7 @@ fn the_longest_reset_can_always_be_armed() {
     let hertz: u64 = kani::any();
     let seconds = maximum_reset_after_seconds(hertz);
     kani::assume(seconds != 0);
-    assert!(load_for(seconds, hertz).is_some());
+    assert!(load_for(seconds, hertz).is_ok());
 }
 
 /// Falsification: replayable `falsifications/verification.a_measured_rate_never_overflows.patch`
@@ -86,4 +86,26 @@ fn arming_starts_the_count_only_after_loading_it() {
         }
     }
     assert!(loaded);
+}
+
+/// Falsification: replayable `falsifications/verification.a_refused_count_names_its_cause.patch`
+/// **Each refusal from `load_for` names its own cause.** For every time and rate, `Zero` comes
+/// back exactly when the ticks fit 64 bits and halve to zero, and `TooLarge` exactly when they
+/// overflow 64 bits or halve past the 32-bit register.
+#[kani::proof]
+fn a_refused_count_names_its_cause() {
+    let seconds: u64 = kani::any();
+    let hertz: u64 = kani::any();
+    let ticks = seconds.checked_mul(hertz);
+    match load_for(seconds, hertz) {
+        Err(LoadError::Zero) => {
+            assert!(matches!(ticks, Some(t) if t / 2 == 0));
+        }
+        Err(LoadError::TooLarge) => {
+            assert!(ticks.is_none() || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX)));
+        }
+        Ok(_) => {
+            assert!(matches!(ticks, Some(t) if t / 2 != 0 && t / 2 <= u64::from(u32::MAX)));
+        }
+    }
 }
