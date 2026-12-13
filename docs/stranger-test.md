@@ -18,4 +18,6 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: none
+Last run: 2026-12-12
+
+Result of that run: the crate built, passed its tests and its five proofs, but the README states it has no proofs and names none of the commands to run them. The report is [docs/stranger-test-runs/2026-12-12.md](stranger-test-runs/2026-12-12.md); it lists its findings, and the issues filed from them are #2, #3, #4, #5 and #6.
