@@ -63,7 +63,7 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
     assert_eq!((found.skipped, found.truncated), (1, false));
 
     let five = (1..=5).map(system);
-    let found = ClocksAndResets::from_specifiers::<()>(five).unwrap();
+    let found = ClocksAndResets::from_specifiers(five).unwrap();
     assert_eq!(
         found.plan().steps(),
         (1..=4)
@@ -138,7 +138,7 @@ fn a_watchdog_with_a_partial_clock_list_is_refused() {
     let blob = with_list_cut(122);
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let error = discover(&tree).unwrap_err();
-    assert_eq!(error.kind(), DiscoverErrorKind::MalformedClocksOrResets);
+    assert_eq!(error.kind(), DiscoverErrorKind::MalformedClocks);
     let source = core::error::Error::source(&error).unwrap();
     let source = source
         .downcast_ref::<jh7110_clock_and_reset::Error<device_tree_blob::Error>>()
@@ -158,7 +158,7 @@ fn a_watchdog_with_a_partial_reset_list_is_refused() {
     let blob = with_list_cut(109);
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let error = discover(&tree).unwrap_err();
-    assert_eq!(error.kind(), DiscoverErrorKind::MalformedClocksOrResets);
+    assert_eq!(error.kind(), DiscoverErrorKind::MalformedResets);
     let source = core::error::Error::source(&error).unwrap();
     let source = source
         .downcast_ref::<jh7110_clock_and_reset::Error<device_tree_blob::Error>>()
@@ -178,7 +178,7 @@ fn a_watchdog_with_no_window_is_refused() {
     let blob = without_window();
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let error = discover(&tree).unwrap_err();
-    assert_eq!(error.kind(), DiscoverErrorKind::UnreadableTree);
+    assert_eq!(error.kind(), DiscoverErrorKind::NoRegisterWindow);
     assert!(core::error::Error::source(&error).is_none());
 }
 
@@ -194,24 +194,30 @@ fn a_tree_error_keeps_its_source() {
     assert_eq!(source.kind(), device_tree_blob::ErrorKind::Untranslatable);
 }
 
-/// A caller reports the two refusals differently, so each says which it is.
+/// A caller reports each refusal differently, so each says its own cause.
 #[test]
 fn each_discover_refusal_says_its_own_cause() {
-    let blob = with_list_cut(122);
-    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let malformed = discover(&tree).unwrap_err().to_string();
-    let blob = without_window();
-    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let unreadable = discover(&tree).unwrap_err().to_string();
+    let say = |blob: Vec<u8>| {
+        let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+        discover(&tree).unwrap_err().to_string()
+    };
+    let says = [
+        say(with_list_cut(122)),
+        say(with_list_cut(109)),
+        say(without_window()),
+        say(without_bus_ranges()),
+    ];
     assert_eq!(
-        malformed,
-        "the watchdog node's clocks or resets list is malformed"
+        says,
+        [
+            "the watchdog node's clocks list is malformed",
+            "the watchdog node's resets list is malformed",
+            "the watchdog node has no register window",
+            "the device tree cannot be read at the watchdog node",
+        ]
     );
-    assert_eq!(
-        unreadable,
-        "the device tree cannot be read at the watchdog node"
-    );
-    assert_ne!(malformed, unreadable);
+    let distinct: std::collections::BTreeSet<_> = says.iter().collect();
+    assert_eq!(distinct.len(), 4);
 }
 
 /// A write before the unlock is silently dropped by the block, and a sequence that ends

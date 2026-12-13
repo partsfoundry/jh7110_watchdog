@@ -21,9 +21,10 @@ fuzz_target!(|data: &[u8]| {
         Ok(None) => {}
         Err(error) => {
             assert!(!error.to_string().is_empty());
-            if error.kind() == DiscoverErrorKind::MalformedClocksOrResets {
-                assert!(core::error::Error::source(&error).is_some());
-            }
+            assert_eq!(
+                core::error::Error::source(&error).is_some(),
+                error.kind() != DiscoverErrorKind::NoRegisterWindow
+            );
         }
     }
 });
