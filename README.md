@@ -1,5 +1,7 @@
 # jh7110_watchdog
 
+[![crates.io](https://img.shields.io/crates/v/jh7110_watchdog.svg)](https://crates.io/crates/jh7110_watchdog)
+[![docs.rs](https://img.shields.io/docsrs/jh7110_watchdog)](https://docs.rs/jh7110_watchdog)
 [![check](https://github.com/partsfoundry/jh7110_watchdog/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/jh7110_watchdog/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/jh7110_watchdog/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/jh7110_watchdog/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/jh7110_watchdog#license)
@@ -145,11 +147,11 @@ harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 ### Depending on it
 
-The crate is not on crates.io yet. Until it is, a project depends on it by git:
+The crate is on crates.io. Depend on it by version:
 
 ```toml
 [dependencies]
-jh7110_watchdog = { git = "https://github.com/partsfoundry/jh7110_watchdog" }
+jh7110_watchdog = "0.1"
 ```
 
 The build fetches the crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`,

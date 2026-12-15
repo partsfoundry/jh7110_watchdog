@@ -5,6 +5,8 @@ sentence beside it.
 
 ## Unreleased
 
+## 0.1.0 (2026-12-15)
+
 - `discover` returns its own `DiscoverError` in place of `device_tree_blob::Error`, so the device
   tree crate's next breaking release does not change this crate's interface. A watchdog node with no
   `reg` or with malformed `clocks` or `resets` is refused rather than passed over, so `Ok(None)`
