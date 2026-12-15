@@ -178,6 +178,24 @@ from crates.io, so the first build needs network access.
 - A pet has run on hardware only with the count near full. Clearing a pending first expiry is
   unseen; it relies on `SP805` reloading the count when a write clears the interrupt.
 
+## How it differs from what a stranger would reach for
+
+No crate peer exists. The watchdog is one block of the StarFive JH7110, and the parts of it this
+crate holds, the count a duration becomes and the query that finds the block in a device tree, have
+no counterpart on crates.io. What a reader reaches for instead is a kernel.
+
+Linux drives the same registers in `drivers/watchdog/starfive-wdt.c`, with the unlock key, the
+control bits and the count inline in code that maps the window. The sources this crate read,
+NetBSD's `jh7110_wdt.c` and Arm's `SP805` technical reference manual, sit under Sources above.
+
+What this crate adds is those decisions as values a test calls. `arm_sequence`, `pet_sequence` and
+`disarm_sequence` yield every write, set and clear in the order the lock requires. `load_for` and
+`reset_after_tenths` halve a duration because the block counts down twice before it resets, and
+`discover` answers the window, its clocks and its resets from a flattened device tree. It maps
+nothing, and it keeps no timer of its own.
+[`docs/compared-crates.toml`](https://github.com/partsfoundry/jh7110_watchdog/blob/main/docs/compared-crates.toml)
+records, on 2026-12-15, that no crate is compared here.
+
 ## Minimum Rust version
 
 Rust 1.88. To check it:
