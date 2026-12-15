@@ -1,6 +1,6 @@
 [package]
 name = "jh7110_watchdog"
-version = "0.1.0-pre.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "StarFive JH7110 watchdog logic: register offsets, arm, pet and disarm sequences, timing arithmetic and device-tree discovery"
@@ -9,7 +9,6 @@ repository = "https://github.com/partsfoundry/jh7110_watchdog"
 readme = "README.md"
 keywords = ["no-std", "watchdog", "driver", "jh7110", "starfive"]
 categories = ["no-std", "no-std::no-alloc", "embedded", "hardware-support"]
-publish = false
 
 # no_std for bare metal, std for host tests. This crate owns the register offsets, the arm, pet and
 # disarm sequences, the timing arithmetic and the device-tree query. No unsafe code and no raw
