@@ -9,4 +9,11 @@
 # kernel driver and the vendor documentation a reader would reach for instead, at no version it
 # read.
 
-other-names = []
+other-names = ["b5c3b752fddf"]
+
+[[project]]
+name = "jh7110_wdt.c"
+repository = "https://github.com/NetBSD/src"
+revision = "b5c3b752fddf1a936fc9b08026b287a029f0e10d"
+path = "sys/arch/riscv/starfive/jh7110_wdt.c"
+read = 2026-12-15

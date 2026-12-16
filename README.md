@@ -186,7 +186,7 @@ no counterpart on crates.io. What a reader reaches for instead is a kernel.
 
 Linux drives the same registers in `drivers/watchdog/starfive-wdt.c`, with the unlock key, the
 control bits and the count inline in code that maps the window. The sources this crate read,
-NetBSD's `jh7110_wdt.c` and Arm's `SP805` technical reference manual, sit under Sources above.
+NetBSD's `jh7110_wdt.c` (commit `b5c3b752fddf`) and Arm's `SP805` technical reference manual, sit under Sources above.
 
 What this crate adds is those decisions as values a test calls. `arm_sequence`, `pet_sequence` and
 `disarm_sequence` yield every write, set and clear in the order the lock requires. `load_for` and
