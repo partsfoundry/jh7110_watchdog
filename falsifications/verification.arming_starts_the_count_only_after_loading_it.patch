@@ -14,7 +14,7 @@ index 114bf0b..4fc36db 100644
          },
          CLEAR_INTERRUPT,
 -        Access::Write {
--            offset: LOAD,
+-            offset: RELOAD_COUNT,
 -            value: load,
 -        },
          Access::Set {
@@ -22,7 +22,7 @@ index 114bf0b..4fc36db 100644
              mask: CONTROL_ENABLE,
          },
 +        Access::Write {
-+            offset: LOAD,
++            offset: RELOAD_COUNT,
 +            value: load,
 +        },
          RELOCK,

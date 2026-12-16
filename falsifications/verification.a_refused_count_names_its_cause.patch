@@ -5,11 +5,13 @@ is too large would shorten the time, the wrong way, when the time is too short.
 
 Expected to fail: the harness's assertion in the `Err(LoadError::TooLarge)` arm, `assert!(ticks.is_none() || matches!(ticks, Some(t) if t / 2 > u64::from(u32::MAX)))`: a time whose half is zero reaches that arm.
 
+Region: 1 src/lib.rs load_for sha256:f6f4bb36882fbeeef62bd110042dfc862c9940cda16a7908ecc98742f5523e92
+
 diff --git a/src/lib.rs b/src/lib.rs
 index 114bf0b..d07bb60 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -207,7 +207,7 @@ pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadE
+@@ -272,7 +272,7 @@
      };
      let load = ticks / 2;
      if load == 0 {

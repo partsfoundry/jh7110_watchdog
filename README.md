@@ -37,7 +37,7 @@ for access in arm_sequence(load) {
         Access::Clear { offset, mask } => window[offset / 4] &= !mask,
     }
 }
-assert_eq!(window[jh7110_watchdog::LOAD / 4], load);
+assert_eq!(window[jh7110_watchdog::RELOAD_COUNT / 4], load);
 assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
 ```
 
@@ -65,7 +65,7 @@ Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch
 - a measured rate never overflows, and a counter that stood still or reloaded measures zero;
 - the rate `load_for` computes a count for always agrees with itself, and from 20 hertz up a halted
   counter never agrees with a running one;
-- arming unlocks first and locks last, writes the count to `LOAD`, and starts the counter only
+- arming unlocks first and locks last, writes the count to `RELOAD_COUNT`, and starts the counter only
   after that write;
 - each refusal from `load_for` names its own cause: `Zero` exactly when the ticks fit 64 bits and
   halve to zero, and `TooLarge` exactly when they overflow 64 bits or halve past the 32-bit

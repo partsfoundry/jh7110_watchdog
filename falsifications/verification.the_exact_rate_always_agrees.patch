@@ -5,11 +5,13 @@ An expected rate near `u64::MAX` overflows the sum.
 
 Expected to fail: Kani's arithmetic overflow check on the addition in `rate_agrees`.
 
+Region: 1 src/lib.rs rate_agrees sha256:6c93b8fda5d6a4be21d21951f18671cf1de1a54c0989b8facd59a2b6067573a6
+
 diff --git a/src/lib.rs b/src/lib.rs
 index 114bf0b..e0dcbdb 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -256,7 +256,7 @@ pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz:
+@@ -329,7 +329,7 @@
  #[must_use]
  pub const fn rate_agrees(measured: u64, expected: u64) -> bool {
      let slack = expected / 20;

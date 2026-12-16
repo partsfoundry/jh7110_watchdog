@@ -5,11 +5,13 @@ The reset then comes twice as late as asked.
 
 Expected to fail: the harness's `assert!(both_countdowns <= ticks)`: any answer of one or more doubles past the ticks.
 
+Region: 1 src/lib.rs load_for sha256:53bfc432bb7654b114b38180f0ba2a7b8420cf91b4aa9a6352f2c2af5e9a6363
+
 diff --git a/src/lib.rs b/src/lib.rs
 index 114bf0b..645a1b4 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -205,7 +205,7 @@ pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadE
+@@ -270,7 +270,7 @@
      let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
          return Err(LoadError::TooLarge);
      };

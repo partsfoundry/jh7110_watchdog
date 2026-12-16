@@ -3,7 +3,16 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.2.0 (2026-12-16)
+
+- Breaking: six names change, and each one now says what the item is.
+  `LOAD` is now `RELOAD_COUNT`, which keeps the reload it performs.
+  `VALUE` is now `REMAINING_COUNT`, because the register counts down.
+  `WDOGMIS` is now `MASKED_INTERRUPT_STATUS`, which drops the `WDOG` prefix like its siblings.
+  `WINDOW_USED` is now `WINDOW_USED_BYTES`, which carries its unit.
+  `ClocksAndResets::skipped` is now `skipped_count`, because it is a count beside a bool.
+  `Discovered::base` is now `base_physical_address`, because it is a physical address.
+  Each old register spelling stays reachable as a `#[doc(alias)]`.
 
 ## 0.1.0 (2026-12-15)
 

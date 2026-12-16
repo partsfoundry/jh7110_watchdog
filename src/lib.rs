@@ -41,16 +41,18 @@ use jh7110_clock_and_reset::{
 /// `WDOGLOAD`: the count the timer starts from, and reloads from at each zero.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const LOAD: usize = 0x000;
+#[doc(alias = "WDOGLOAD")]
+pub const RELOAD_COUNT: usize = 0x000;
 /// `WDOGVALUE`: the count now. Read only.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const VALUE: usize = 0x004;
+#[doc(alias = "WDOGVALUE")]
+pub const REMAINING_COUNT: usize = 0x004;
 /// `WDOGCONTROL`: [`CONTROL_ENABLE`] and [`CONTROL_RESET_ENABLE`].
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL: usize = 0x008;
-/// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`LOAD`].
+/// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`RELOAD_COUNT`].
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const INTERRUPT_CLEAR: usize = 0x00c;
@@ -61,7 +63,8 @@ pub const INTERRUPT_CLEAR: usize = 0x00c;
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "interrupt status")]
 #[doc(alias = "masked interrupt status")]
-pub const WDOGMIS: usize = 0x014;
+#[doc(alias = "WDOGMIS")]
+pub const MASKED_INTERRUPT_STATUS: usize = 0x014;
 /// `WDOGLOCK`: [`UNLOCK_KEY`] opens every other register to writes; anything else closes them.
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -85,7 +88,7 @@ pub const CONTROL_RESET_ENABLE: u32 = 1 << 1;
 /// the first page.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const WINDOW_USED: u64 = 0x1000;
+pub const WINDOW_USED_BYTES: u64 = 0x1000;
 
 /// `wdt_core`'s rate: the 24 megahertz oscillator it gates. NetBSD's `jh7110_clkc.c` declares
 /// `wdt_core` a gate whose parent is `osc`; the technical reference manual's `SYS CRG` table 124
@@ -186,7 +189,7 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
         },
         CLEAR_INTERRUPT,
         Access::Write {
-            offset: LOAD,
+            offset: RELOAD_COUNT,
             value: load,
         },
         Access::Set {
@@ -198,7 +201,7 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 }
 
 /// **Pet it**, NetBSD's `jh7110_wdt_tickle`: clear the interrupt. `SP805` reloads the counter from
-/// [`LOAD`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing else is
+/// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing else is
 /// written.
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -344,7 +347,7 @@ pub struct ClocksAndResets {
     /// Specifiers the node named that are not a SYS-domain clock or reset, so no step.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub skipped: usize,
+    pub skipped_count: usize,
     /// True when the node named more SYS-domain steps than are held.
     ///
     /// Name: ratified 2026-12-16 (UTC).
@@ -367,12 +370,12 @@ impl ClocksAndResets {
         let mut found = ClocksAndResets {
             steps: [Step::EnableClock(ClockId::new(0)); MAXIMUM_STEPS],
             step_entries: 0,
-            skipped: 0,
+            skipped_count: 0,
             truncated: false,
         };
         for specifier in specifiers {
             let DeviceSpecifier::System(step) = specifier? else {
-                found.skipped += 1;
+                found.skipped_count += 1;
                 continue;
             };
             if let Some(slot) = found.steps.get_mut(found.step_entries) {
@@ -396,7 +399,7 @@ pub struct Discovered {
     /// Physical base of the watchdog's window, from the node's `reg`.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub base: u64,
+    pub base_physical_address: u64,
     /// The window's size in bytes, as the tree states it.
     ///
     /// Name: ratified 2026-12-16 (UTC).
@@ -553,7 +556,7 @@ fn list_cause(
 ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
 /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
 /// match discover(&tree) {
-///     Ok(Some(found)) => assert_eq!(found.base, 0x1307_0000),
+///     Ok(Some(found)) => assert_eq!(found.base_physical_address, 0x1307_0000),
 ///     Ok(None) => unreachable!("the tree has a watchdog node"),
 ///     // A watchdog node that cannot be used: report it, rather than run as if none were there.
 ///     Err(error) => match error.kind() {
@@ -608,7 +611,7 @@ pub fn discover(
             let clocks_and_resets = ClocksAndResets::from_specifiers(specifiers)
                 .map_err(|cause| DiscoverError { cause })?;
             return Ok(Some(Discovered {
-                base: window.start(),
+                base_physical_address: window.start(),
                 size_bytes: window.size_bytes(),
                 compatible,
                 clocks_and_resets,
