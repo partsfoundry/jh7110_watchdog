@@ -1,2 +1,0 @@
-# Job budgets in minutes, one raise per line with its reason; a raise without a reason is refused.
-# Each job's default is the pinned helper's; a repository raises one further, with a reason, in its own copy.
