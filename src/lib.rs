@@ -16,6 +16,8 @@
 //! document `JH7110-TRMEN-001`, preliminary version 2) for the clock's rate and the reset numbers;
 //! and `StarFive`'s U-Boot `jh7110.dtsi` for the vendor binding. OpenBSD has no driver for this
 //! block.
+//!
+//! Name: ratified 2026-12-16 (UTC).
 
 //! # BUGS
 //!
@@ -37,70 +39,116 @@ use jh7110_clock_and_reset::{
 };
 
 /// `WDOGLOAD`: the count the timer starts from, and reloads from at each zero.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const LOAD: usize = 0x000;
 /// `WDOGVALUE`: the count now. Read only.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const VALUE: usize = 0x004;
 /// `WDOGCONTROL`: [`CONTROL_ENABLE`] and [`CONTROL_RESET_ENABLE`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL: usize = 0x008;
 /// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`LOAD`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const INTERRUPT_CLEAR: usize = 0x00c;
 /// `WDOGMIS`: nonzero while the first expiry's interrupt is raised, so the next zero resets. Arm's
 /// `SP805` manual calls offset `0x014` `WDOGMIS`, the masked interrupt status, and NetBSD's
 /// `jh7110_wdt.c` calls it `JH7110_WDT_MIS`.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "interrupt status")]
 #[doc(alias = "masked interrupt status")]
 pub const WDOGMIS: usize = 0x014;
 /// `WDOGLOCK`: [`UNLOCK_KEY`] opens every other register to writes; anything else closes them.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const LOCK: usize = 0xc00;
 /// The unlock key of the `SP805` layout (Arm `DDI 0270`), which this block shares.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const UNLOCK_KEY: u32 = 0x1acc_e551;
 /// Bit 0 of [`CONTROL`]: the counter runs and its interrupt is live. `SP805`'s `INTEN`, NetBSD's
 /// `JH7110_WDT_CONTROL_INTEN`.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL_ENABLE: u32 = 0b01;
 /// Bit 1 of [`CONTROL`]: the second expiry asserts reset. `SP805`'s `RESEN`, NetBSD's
 /// `JH7110_WDT_CONTROL_RESEN`.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL_RESET_ENABLE: u32 = 1 << 1;
 
 /// The part of the 64 KiB window the driver touches: every register above, [`LOCK`] last, is in
 /// the first page.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const WINDOW_USED: u64 = 0x1000;
 
 /// `wdt_core`'s rate: the 24 megahertz oscillator it gates. NetBSD's `jh7110_clkc.c` declares
 /// `wdt_core` a gate whose parent is `osc`; the technical reference manual's `SYS CRG` table 124
 /// (`Clock WDT`, offset `0x1ec`) gives it only a gate bit and no divider, and its `System PLL`
 /// section gives the crystal reference as 24 megahertz.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const CORE_CLOCK_HERTZ: u64 = 24_000_000;
 
 /// The binding NetBSD's `jh7110_wdt.c` matches (its `compat_data`). The block's 64 KiB window is
 /// at `0x1307_0000`, the `WDT` row of the technical reference manual's system memory map.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const COMPATIBLE_MAINLINE: &[u8] = b"starfive,jh7110-wdt";
 /// The binding `StarFive`'s U-Boot uses, `wdog@13070000`, which is the tree the `VisionFive` 2's
 /// vendor firmware hands the operating system. Tried second, for the reason
 /// `jh7110_clock_and_reset::RegisterWindow` gives.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const COMPATIBLE_VENDOR: &[u8] = b"starfive,dskit-wdt";
 
 /// One register access in a sequence the caller walks in order.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// Store `value` at `offset`.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     Write {
         /// Byte offset in the window.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         offset: usize,
         /// The word stored.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         value: u32,
     },
     /// Read the word at `offset`, set `mask`, store it back.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     Set {
         /// Byte offset in the window.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         offset: usize,
         /// The bits set.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         mask: u32,
     },
     /// Read the word at `offset`, clear `mask`, store it back.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     Clear {
         /// Byte offset in the window.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         offset: usize,
         /// The bits cleared.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         mask: u32,
     },
 }
@@ -122,6 +170,8 @@ const CLEAR_INTERRUPT: Access = Access::Write {
 /// firmware left running cannot expire mid-sequence, enable the reset, clear a stale interrupt
 /// (which would otherwise make the next zero the resetting one), load the count, and only then
 /// start it.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn arm_sequence(load: u32) -> [Access; 7] {
     [
@@ -150,12 +200,16 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 /// **Pet it**, NetBSD's `jh7110_wdt_tickle`: clear the interrupt. `SP805` reloads the counter from
 /// [`LOAD`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing else is
 /// written.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn pet_sequence() -> [Access; 3] {
     [UNLOCK, CLEAR_INTERRUPT, RELOCK]
 }
 
 /// **Stop it**, NetBSD's `jh7110_wdt_stop`: the counter halts and neither expiry can happen.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn disarm_sequence() -> [Access; 3] {
     [
@@ -169,14 +223,20 @@ pub const fn disarm_sequence() -> [Access; 3] {
 }
 
 /// **Why [`load_for`] gives no count.**
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LoadError {
     /// The time asked for is under two ticks at the rate, so half its ticks is zero, and a zero
     /// count would reset at once. A rate of zero lands here.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     Zero,
     /// The count does not fit the 32-bit load register: the time asked for is longer than
     /// [`maximum_reset_after_seconds`], or its ticks overflow 64 bits.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     TooLarge,
 }
 
@@ -201,6 +261,8 @@ impl core::error::Error for LoadError {}
 /// - [`LoadError::Zero`] when the time is under two ticks at the rate, so half its ticks is zero.
 /// - [`LoadError::TooLarge`] when the count does not fit the 32-bit load register, or the ticks
 ///   overflow 64 bits.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadError> {
     let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
         return Err(LoadError::TooLarge);
@@ -217,6 +279,8 @@ pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadE
 
 /// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, rounded down.
 /// Zero when `hertz` is zero.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
     if hertz == 0 {
@@ -226,6 +290,8 @@ pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
 }
 
 /// The longest reset this block can arm at `hertz`, in whole seconds.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
     if hertz == 0 {
@@ -237,6 +303,8 @@ pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
 /// **The counter's rate as measured**: it fell from `before` to `after` while a timer the caller
 /// trusts advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
 /// reloaded), measures zero. A rate past `u64::MAX` answers `u64::MAX`.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: u64) -> u64 {
     if elapsed == 0 || after >= before {
@@ -253,6 +321,8 @@ pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: 
 /// **Does the measured rate agree with the rate the count was computed for?** Within 5 %: wide
 /// enough for a measurement over a fraction of a second, narrow enough that a counter on the wrong
 /// clock (a divided bus clock, or a halted one) is refused rather than armed at the wrong time.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn rate_agrees(measured: u64, expected: u64) -> bool {
     let slack = expected / 20;
@@ -264,19 +334,27 @@ const MAXIMUM_STEPS: usize = 4;
 
 /// **The watchdog node's clocks and resets, as steps of the system (SYS) clock and reset domain**,
 /// clocks first.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ClocksAndResets {
     steps: [Step<System>; MAXIMUM_STEPS],
     step_entries: usize,
     /// Specifiers the node named that are not a SYS-domain clock or reset, so no step.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub skipped: usize,
     /// True when the node named more SYS-domain steps than are held.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub truncated: bool,
 }
 
 impl ClocksAndResets {
     /// The steps to walk, clocks before resets.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub fn plan(&self) -> Plan<'_, System> {
         Plan::new(&self.steps[..self.step_entries])
@@ -310,16 +388,26 @@ impl ClocksAndResets {
 
 /// What [`discover`] found. Only [`discover`] builds one, so it is `#[non_exhaustive]`: a later
 /// field breaks no caller.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Discovered {
     /// Physical base of the watchdog's window, from the node's `reg`.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub base: u64,
     /// The window's size in bytes, as the tree states it.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub size_bytes: u64,
     /// Which binding matched.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub compatible: &'static [u8],
     /// The node's own clocks and resets, as SYS-domain steps, clocks first.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub clocks_and_resets: ClocksAndResets,
 }
 
@@ -327,6 +415,8 @@ pub struct Discovered {
 /// is told apart from no node at all, which is `Ok(None)`. [`DiscoverError::kind`] says which
 /// case; the error of the crate that read the tree, when there is one, is its
 /// [`source`](core::error::Error::source).
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DiscoverError {
@@ -348,25 +438,37 @@ enum Cause {
 }
 
 /// **The case of a [`DiscoverError`].**
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DiscoverErrorKind {
     /// The blob is malformed, the node's window sits behind a bus the tree does not translate to a
     /// physical address, or a clock or reset provider's pointer handle cannot be looked up. The
     /// device tree crate's error is the source.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     UnreadableTree,
     /// An enabled node has no `reg`. There is no source.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     NoRegisterWindow,
     /// The node's `clocks` are not whole specifiers, so nothing the list says is trusted.
     /// `jh7110_clock_and_reset`'s error is the source.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     MalformedClocks,
     /// The node's `resets` are not whole specifiers, so nothing the list says is trusted.
     /// `jh7110_clock_and_reset`'s error is the source.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     MalformedResets,
 }
 
 impl DiscoverError {
     /// Which case this is.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub fn kind(&self) -> DiscoverErrorKind {
         match self.cause {
@@ -443,9 +545,7 @@ fn list_cause(
 /// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node has no `reg`.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
-///
 /// # Examples
-///
 /// ```
 /// use jh7110_watchdog::{DiscoverErrorKind, discover};
 ///
@@ -462,6 +562,8 @@ fn list_cause(
 ///     },
 /// }
 /// ```
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub fn discover(
     tree: &device_tree_blob::DeviceTreeBlob<'_>,
 ) -> Result<Option<Discovered>, DiscoverError> {
