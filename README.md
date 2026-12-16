@@ -37,7 +37,7 @@ for access in arm_sequence(load) {
         Access::Clear { offset, mask } => window[offset / 4] &= !mask,
     }
 }
-assert_eq!(window[jh7110_watchdog::LOAD / 4], load);
+assert_eq!(window[jh7110_watchdog::RELOAD_COUNT / 4], load);
 assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
 ```
 
@@ -65,8 +65,8 @@ Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch
 - a measured rate never overflows, and a counter that stood still or reloaded measures zero;
 - the rate `load_for` computes a count for always agrees with itself, and from 20 hertz up a halted
   counter never agrees with a running one;
-- arming unlocks first and locks last, writes the count to `LOAD`, and starts the counter only
-  after that write;
+- arming unlocks first and locks last, writes the count to `RELOAD_COUNT`, and starts the counter
+  only after that write;
 - each refusal from `load_for` names its own cause: `Zero` exactly when the ticks fit 64 bits and
   halve to zero, and `TooLarge` exactly when they overflow 64 bits or halve past the 32-bit
   register.
@@ -151,7 +151,7 @@ The crate is on crates.io. Depend on it by version:
 
 ```toml
 [dependencies]
-jh7110_watchdog = "0.1"
+jh7110_watchdog = "0.2"
 ```
 
 The build fetches the crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`,
@@ -186,7 +186,8 @@ no counterpart on crates.io. What a reader reaches for instead is a kernel.
 
 Linux drives the same registers in `drivers/watchdog/starfive-wdt.c`, with the unlock key, the
 control bits and the count inline in code that maps the window. The sources this crate read,
-NetBSD's `jh7110_wdt.c` and Arm's `SP805` technical reference manual, sit under Sources above.
+NetBSD's `jh7110_wdt.c` (commit `b5c3b752fddf`) and Arm's `SP805` technical reference
+manual, sit under Sources above.
 
 What this crate adds is those decisions as values a test calls. `arm_sequence`, `pet_sequence` and
 `disarm_sequence` yield every write, set and clear in the order the lock requires. `load_for` and

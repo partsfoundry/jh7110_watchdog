@@ -64,7 +64,7 @@ fn the_exact_rate_always_agrees() {
 
 /// Falsification: replayable `falsifications/verification.arming_starts_the_count_only_after_loading_it.patch`
 /// **Arming starts the counter only after the count is loaded, and inside the unlock.** For every
-/// count, the sequence unlocks first and locks last, writes that count to `LOAD`, and sets
+/// count, the sequence unlocks first and locks last, writes that count to `RELOAD_COUNT`, and sets
 /// `CONTROL_ENABLE` only after the write.
 #[kani::proof]
 fn arming_starts_the_count_only_after_loading_it() {
@@ -75,7 +75,7 @@ fn arming_starts_the_count_only_after_loading_it() {
     let mut loaded = false;
     for access in sequence {
         match access {
-            Access::Write { offset, value } if offset == LOAD => {
+            Access::Write { offset, value } if offset == RELOAD_COUNT => {
                 assert!(value == load);
                 loaded = true;
             }

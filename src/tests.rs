@@ -17,7 +17,10 @@ const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("../tests/fixtures/qemu-riscv64-
 fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rstgen() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RADON).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!((found.base, found.size_bytes), (0x1307_0000, 0x1_0000));
+    assert_eq!(
+        (found.base_physical_address, found.size_bytes),
+        (0x1307_0000, 0x1_0000)
+    );
     assert_eq!(found.compatible, COMPATIBLE_VENDOR);
     assert_eq!(
         found.clocks_and_resets.plan().steps(),
@@ -28,7 +31,7 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
             Step::DeassertReset(ResetId::new(110)),
         ]
     );
-    assert_eq!(found.clocks_and_resets.skipped, 0);
+    assert_eq!(found.clocks_and_resets.skipped_count, 0);
     assert!(!found.clocks_and_resets.truncated);
 }
 
@@ -36,7 +39,7 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
 fn mainlines_node_names_the_same_lines_through_syscrg() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(MAINLINE).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!(found.base, 0x1307_0000);
+    assert_eq!(found.base_physical_address, 0x1307_0000);
     assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
     assert_eq!(
         found.clocks_and_resets.plan().steps(),
@@ -60,7 +63,7 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
     let list: [Result<_, Error<()>>; 5] = [system(1), always_on, system(2), system(3), system(4)];
     let found = ClocksAndResets::from_specifiers(list.into_iter()).unwrap();
     assert_eq!(found.plan().steps().len(), 4);
-    assert_eq!((found.skipped, found.truncated), (1, false));
+    assert_eq!((found.skipped_count, found.truncated), (1, false));
 
     let five = (1..=5).map(system);
     let found = ClocksAndResets::from_specifiers(five).unwrap();
@@ -70,7 +73,7 @@ fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
             .map(|n| Step::EnableClock(ClockId::new(n)))
             .collect::<Vec<_>>()
     );
-    assert_eq!((found.skipped, found.truncated), (0, true));
+    assert_eq!((found.skipped_count, found.truncated), (0, true));
 }
 
 /// No constant fallback: a caller finds nothing here, rather than an address to store to at
@@ -253,7 +256,7 @@ fn arming_stops_the_timer_before_loading_and_starts_it_last_with_reset_already_o
     });
     let clear = at(CLEAR_INTERRUPT);
     let load = at(Access::Write {
-        offset: LOAD,
+        offset: RELOAD_COUNT,
         value: 0x1234,
     });
     let start = at(Access::Set {
@@ -270,7 +273,14 @@ fn arming_stops_the_timer_before_loading_and_starts_it_last_with_reset_already_o
 #[test]
 fn register_layout_matches_the_driver_and_the_arm_manual() {
     assert_eq!(
-        (LOAD, VALUE, CONTROL, INTERRUPT_CLEAR, WDOGMIS, LOCK),
+        (
+            RELOAD_COUNT,
+            REMAINING_COUNT,
+            CONTROL,
+            INTERRUPT_CLEAR,
+            MASKED_INTERRUPT_STATUS,
+            LOCK,
+        ),
         (0x000, 0x004, 0x008, 0x00c, 0x014, 0xc00)
     );
     assert_eq!(UNLOCK_KEY, 0x1acc_e551);
@@ -282,8 +292,8 @@ fn a_pet_clears_the_interrupt_so_a_first_expiry_does_not_carry_into_a_reset() {
     assert_eq!(pet_sequence()[1], CLEAR_INTERRUPT);
 }
 
-/// The clear alone reloads the counter from `LOAD` (`SP805`), so a pet writes nothing else, and
-/// above all not `LOAD`, which `arm_sequence` alone sets.
+/// The clear alone reloads the counter from `RELOAD_COUNT` (`SP805`), so a pet writes nothing else,
+/// and above all not `RELOAD_COUNT`, which `arm_sequence` alone sets.
 #[test]
 fn a_pet_is_the_unlock_the_clear_and_the_relock_and_nothing_else() {
     assert_eq!(pet_sequence(), [UNLOCK, CLEAR_INTERRUPT, RELOCK]);
@@ -406,7 +416,7 @@ fn a_disabled_watchdog_is_passed_over() {
 fn a_reserved_node_hands_the_search_to_the_next_usable_one() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RESERVED_THEN_OK).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!(found.base, 0x1308_0000);
+    assert_eq!(found.base_physical_address, 0x1308_0000);
     assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
 }
 
