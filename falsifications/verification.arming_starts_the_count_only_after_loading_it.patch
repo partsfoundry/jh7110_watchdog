@@ -9,7 +9,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 index 114bf0b..4fc36db 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -135,14 +135,14 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
+@@ -188,14 +188,14 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
              mask: CONTROL_RESET_ENABLE,
          },
          CLEAR_INTERRUPT,

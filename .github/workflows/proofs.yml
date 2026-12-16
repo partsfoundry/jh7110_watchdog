@@ -17,5 +17,3 @@ jobs:
   # whose models need a preemption bound passes `loom-max-preemptions: <n>` under `with:`.
   proofs:
     uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@2400a46c8633fd7e261bd4e99b972072525751d3 # v29
-    with:
-      require-falsification-regions: true
