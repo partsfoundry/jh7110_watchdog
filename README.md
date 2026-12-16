@@ -65,8 +65,8 @@ Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch
 - a measured rate never overflows, and a counter that stood still or reloaded measures zero;
 - the rate `load_for` computes a count for always agrees with itself, and from 20 hertz up a halted
   counter never agrees with a running one;
-- arming unlocks first and locks last, writes the count to `RELOAD_COUNT`, and starts the counter only
-  after that write;
+- arming unlocks first and locks last, writes the count to `RELOAD_COUNT`, and starts the counter
+  only after that write;
 - each refusal from `load_for` names its own cause: `Zero` exactly when the ticks fit 64 bits and
   halve to zero, and `TooLarge` exactly when they overflow 64 bits or halve past the 32-bit
   register.
@@ -151,7 +151,7 @@ The crate is on crates.io. Depend on it by version:
 
 ```toml
 [dependencies]
-jh7110_watchdog = "0.1"
+jh7110_watchdog = "0.2"
 ```
 
 The build fetches the crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`,
