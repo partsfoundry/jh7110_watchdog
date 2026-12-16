@@ -201,8 +201,8 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 }
 
 /// **Pet it**, NetBSD's `jh7110_wdt_tickle`: clear the interrupt. `SP805` reloads the counter from
-/// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing else is
-/// written.
+/// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing
+/// else is written.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]

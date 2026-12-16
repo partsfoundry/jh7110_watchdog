@@ -292,8 +292,8 @@ fn a_pet_clears_the_interrupt_so_a_first_expiry_does_not_carry_into_a_reset() {
     assert_eq!(pet_sequence()[1], CLEAR_INTERRUPT);
 }
 
-/// The clear alone reloads the counter from `RELOAD_COUNT` (`SP805`), so a pet writes nothing else, and
-/// above all not `RELOAD_COUNT`, which `arm_sequence` alone sets.
+/// The clear alone reloads the counter from `RELOAD_COUNT` (`SP805`), so a pet writes nothing else,
+/// and above all not `RELOAD_COUNT`, which `arm_sequence` alone sets.
 #[test]
 fn a_pet_is_the_unlock_the_clear_and_the_relock_and_nothing_else() {
     assert_eq!(pet_sequence(), [UNLOCK, CLEAR_INTERRUPT, RELOCK]);
