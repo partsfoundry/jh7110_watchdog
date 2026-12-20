@@ -52,9 +52,9 @@ fn mainlines_node_names_the_same_lines_through_syscrg() {
     );
 }
 
-/// A step of another domain and a fifth SYS step are never stored, and each is said.
+/// A step of another domain and a SYS step past the maximum are never stored, and each is said.
 #[test]
-fn a_step_of_another_domain_is_skipped_and_a_fifth_step_is_truncated() {
+fn a_step_of_another_domain_is_skipped_and_a_step_past_the_maximum_is_truncated() {
     use jh7110_clock_and_reset::Error;
     let system = |n| Ok(DeviceSpecifier::System(Step::EnableClock(ClockId::new(n))));
     let always_on = Ok(DeviceSpecifier::AlwaysOn(Step::EnableClock(ClockId::new(
