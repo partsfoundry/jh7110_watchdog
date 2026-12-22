@@ -7,11 +7,11 @@
 # finds the block in a device tree. The section names the kernel driver a reader would reach for
 # instead, NetBSD's `jh7110_wdt.c`, at the commit this crate read it from.
 
-other-names = ["b5c3b752fddf"]
+other-names = ["e1ebb1113568"]
 
 [[project]]
 name = "jh7110_wdt.c"
 repository = "https://github.com/NetBSD/src"
-revision = "b5c3b752fddf1a936fc9b08026b287a029f0e10d"
+revision = "e1ebb11135686f6847fad4ebdc79138734919dea"
 path = "sys/arch/riscv/starfive/jh7110_wdt.c"
-read = 2026-12-15
+read = 2026-12-22
