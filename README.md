@@ -177,6 +177,9 @@ from crates.io, so the first build needs network access.
   checks it against a measurement.
 - A pet has run on hardware only with the count near full. Clearing a pending first expiry is
   unseen; it relies on `SP805` reloading the count when a write clears the interrupt.
+- `discover` reads only the first region of the node's `reg`. A tree whose parent bus declares the
+  wrong cell counts can give a wrong base, 0 included, so check `base_physical_address` and
+  `size_bytes` before mapping the window.
 
 ## How it differs from what a stranger would reach for
 
