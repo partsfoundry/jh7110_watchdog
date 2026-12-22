@@ -159,7 +159,7 @@ from crates.io, so the first build needs network access.
 
 ## Sources
 
-- NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c` (revision 1.1) for the offsets, the control bits
+- NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c` (revision 1.2) for the offsets, the control bits
   and the three sequences.
 - Arm's `SP805` technical reference manual, document `DDI 0270`, for what each register does.
 - NetBSD's `sys/arch/riscv/starfive/jh7110_clkc.c` (revision 1.8) for the core clock's parent and
@@ -177,6 +177,9 @@ from crates.io, so the first build needs network access.
   checks it against a measurement.
 - A pet has run on hardware only with the count near full. Clearing a pending first expiry is
   unseen; it relies on `SP805` reloading the count when a write clears the interrupt.
+- `discover` reads only the first region of the node's `reg`. A tree whose parent bus declares the
+  wrong cell counts can give a wrong base, 0 included, so check `base_physical_address` and
+  `size_bytes` before mapping the window.
 
 ## How it differs from what a stranger would reach for
 
@@ -186,7 +189,7 @@ no counterpart on crates.io. What a reader reaches for instead is a kernel.
 
 Linux drives the same registers in `drivers/watchdog/starfive-wdt.c`, with the unlock key, the
 control bits and the count inline in code that maps the window. The sources this crate read,
-NetBSD's `jh7110_wdt.c` (commit `b5c3b752fddf`) and Arm's `SP805` technical reference
+NetBSD's `jh7110_wdt.c` (commit `e1ebb1113568`) and Arm's `SP805` technical reference
 manual, sit under Sources above.
 
 What this crate adds is those decisions as values a test calls. `arm_sequence`, `pet_sequence` and
@@ -195,7 +198,7 @@ What this crate adds is those decisions as values a test calls. `arm_sequence`, 
 `discover` answers the window, its clocks and its resets from a flattened device tree. It maps
 nothing, and it keeps no timer of its own.
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/jh7110_watchdog/blob/main/docs/compared-crates.toml)
-records, on 2026-12-15, that no crate is compared here.
+records, on 2026-12-22, that no crate is compared here.
 
 ## Minimum Rust version
 
