@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## 0.2.0 (2026-12-16)
+## 0.2.0-pre.1
 
 - Breaking: six names change, and each one now says what the item is.
   `LOAD` is now `RELOAD_COUNT`, which keeps the reload it performs.
