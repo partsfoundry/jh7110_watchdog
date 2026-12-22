@@ -185,6 +185,44 @@ fn a_watchdog_with_no_window_is_refused() {
     assert!(core::error::Error::source(&error).is_none());
 }
 
+/// A node with two register windows is found at its first: the later pair is never read. The
+/// fixture's 16-byte `reg` becomes two pairs once `soc` counts one cell for each number.
+#[test]
+fn a_watchdog_with_two_windows_is_found_at_its_first() {
+    let mut blob = MAINLINE.to_vec();
+    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let at = blob
+        .windows(16)
+        .position(|w| w == value)
+        .expect("the fixture has the watchdog's window");
+    let pairs = [0x1307_0000_u32, 0x1_0000, 0x1308_0000, 0x1_0000];
+    for (cell, number) in blob[at..at + 16]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pairs)
+    {
+        *cell = number.to_be_bytes();
+    }
+    let strings = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
+    for name in [&b"#address-cells\0"[..], b"#size-cells\0"] {
+        let offset = blob[strings..]
+            .windows(name.len())
+            .position(|w| w == name)
+            .expect("the fixture names both cell counts");
+        let mut property = vec![0, 0, 0, 3, 0, 0, 0, 4];
+        property.extend_from_slice(&u32::try_from(offset).unwrap().to_be_bytes());
+        property.extend_from_slice(&[0, 0, 0, 2]);
+        while let Some(at) = blob.windows(16).position(|w| w == property) {
+            blob[at + 15] = 1;
+        }
+    }
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let found = discover(&tree).unwrap().expect("an enabled watchdog node");
+    assert_eq!(found.base_physical_address, 0x1307_0000);
+    assert_eq!(found.size_bytes, 0x1_0000);
+}
+
 /// The device tree crate's error is reachable through `source()`, and only there.
 #[test]
 fn a_tree_error_keeps_its_source() {

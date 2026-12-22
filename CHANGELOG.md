@@ -13,6 +13,11 @@ sentence beside it.
   `ClocksAndResets::skipped` is now `skipped_count`, because it is a count beside a bool.
   `Discovered::base` is now `base_physical_address`, because it is a physical address.
   Each old register spelling stays reachable as a `#[doc(alias)]`.
+- Breaking: `discover` takes the `DeviceTreeBlob` of `device_tree_blob` 0.2.0, and an error's
+  `source()` holds that version's `Error`. A caller moves its own `device_tree_blob` requirement to
+  0.2.0.
+- `discover` takes the first region of a watchdog node's `reg` and reads no later one. 0.1.0 refused
+  a node with a second region as `UnreadableTree`.
 
 ## 0.1.0 (2026-12-15)
 

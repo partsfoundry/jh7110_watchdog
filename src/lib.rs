@@ -396,7 +396,8 @@ impl ClocksAndResets {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Discovered {
-    /// Physical base of the watchdog's window, from the node's `reg`.
+    /// Physical base of the watchdog's window, from the first region of the node's `reg` whose size
+    /// is not zero. [`discover`] reads no later region.
     ///
     /// Name: ratified 2026-12-16 (UTC).
     pub base_physical_address: u64,
@@ -578,16 +579,16 @@ pub fn discover(
             if !status_is_okay(node.property(b"status")) {
                 continue;
             }
-            let mut reg = [device_tree_blob::BusRegion::default(); 1];
-            if node.register_regions(&mut reg).map_err(unreadable)? == 0 {
+            let Some(region) = node.register_regions().next() else {
                 return Err(DiscoverError {
                     cause: Cause::NoRegisterWindow,
                 });
-            }
+            };
+            let region = region.map_err(unreadable)?;
             // The window is written to, so its base is the physical address after every `ranges`
             // above the node, and a node no `ranges` places is refused, not armed at its bus
             // address.
-            let window = node.translate_to_root(reg[0]).map_err(unreadable)?;
+            let window = node.translate_to_root(region).map_err(unreadable)?;
             let lookup = |pointer_handle: u32, name: &[u8]| {
                 tree.pointer_handle_property(pointer_handle, name)
             };
