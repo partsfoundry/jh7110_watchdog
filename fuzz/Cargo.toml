@@ -11,7 +11,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
-device_tree_blob = "0.1.0"
+device_tree_blob = "0.2.0"
 libfuzzer-sys = "0.4"
 
 [dependencies.jh7110_watchdog]
