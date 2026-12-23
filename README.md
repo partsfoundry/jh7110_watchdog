@@ -147,15 +147,18 @@ harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 ### Depending on it
 
-The crate is on crates.io. Depend on it by version:
+crates.io holds 0.1.0, which carries the older names: `LOAD`, `VALUE`, `WDOGMIS`,
+`WINDOW_USED`, `ClocksAndResets::skipped` and `Discovered::base`. Until 0.2.0 publishes, depend on
+the pre-release tag from git:
 
 ```toml
 [dependencies]
-jh7110_watchdog = "0.2"
+jh7110_watchdog = { git = "https://github.com/partsfoundry/jh7110_watchdog", tag = "v0.2.0-pre.1" }
 ```
 
-The build fetches the crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`,
-from crates.io, so the first build needs network access.
+The 0.2.0 release restores the plain `jh7110_watchdog = "0.2"` line. The build fetches the
+crate's two dependencies, `device_tree_blob` and `jh7110_clock_and_reset`, from crates.io, so the
+first build needs network access.
 
 ## Sources
 
