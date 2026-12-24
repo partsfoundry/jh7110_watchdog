@@ -333,10 +333,12 @@ pub const fn rate_agrees(measured: u64, expected: u64) -> bool {
 }
 
 /// The steps [`ClocksAndResets`] holds: the published trees name two clocks and two resets.
+/// [`discover`] refuses a node naming more.
 const MAXIMUM_STEPS: usize = 4;
 
 /// **The watchdog node's clocks and resets, as steps of the system (SYS) clock and reset domain**,
-/// clocks first.
+/// clocks first. It holds at most four such steps. [`discover`] refuses a node naming more, or a
+/// specifier outside the SYS domain, rather than answer a plan with steps dropped.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,14 +346,6 @@ const MAXIMUM_STEPS: usize = 4;
 pub struct ClocksAndResets {
     steps: [Step<System>; MAXIMUM_STEPS],
     step_entries: usize,
-    /// Specifiers the node named that are not a SYS-domain clock or reset, so no step.
-    ///
-    /// Name: ratified 2026-12-16 (UTC).
-    pub skipped_count: usize,
-    /// True when the node named more SYS-domain steps than are held.
-    ///
-    /// Name: ratified 2026-12-16 (UTC).
-    pub truncated: bool,
 }
 
 impl ClocksAndResets {
@@ -363,26 +357,24 @@ impl ClocksAndResets {
         Plan::new(&self.steps[..self.step_entries])
     }
 
-    /// The steps `specifiers` names, or its first error.
-    fn from_specifiers<'a, F>(
-        specifiers: impl Iterator<Item = Result<DeviceSpecifier<'a>, F>>,
-    ) -> Result<Self, F> {
+    /// The steps `specifiers` names, or its first error: a specifier outside the SYS domain, or a
+    /// fifth SYS-domain step.
+    fn from_specifiers<'a>(
+        specifiers: impl Iterator<Item = Result<DeviceSpecifier<'a>, Cause>>,
+    ) -> Result<Self, Cause> {
         let mut found = ClocksAndResets {
             steps: [Step::EnableClock(ClockId::new(0)); MAXIMUM_STEPS],
             step_entries: 0,
-            skipped_count: 0,
-            truncated: false,
         };
         for specifier in specifiers {
             let DeviceSpecifier::System(step) = specifier? else {
-                found.skipped_count += 1;
-                continue;
+                return Err(Cause::UnsupportedSpecifier);
             };
             if let Some(slot) = found.steps.get_mut(found.step_entries) {
                 *slot = step;
                 found.step_entries += 1;
             } else {
-                found.truncated = true;
+                return Err(Cause::TooManySteps);
             }
         }
         Ok(found)
@@ -441,6 +433,10 @@ enum Cause {
     Clocks(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
     /// The node's `resets` are not whole specifiers.
     Resets(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
+    /// The node named more SYS-domain clock and reset steps than are held.
+    TooManySteps,
+    /// The node named a clock or reset specifier that is not a SYS-domain step.
+    UnsupportedSpecifier,
 }
 
 /// **The case of a [`DiscoverError`].**
@@ -469,6 +465,18 @@ pub enum DiscoverErrorKind {
     ///
     /// Name: ratified 2026-12-16 (UTC).
     MalformedResets,
+    /// The node named more SYS-domain clock and reset steps than [`ClocksAndResets`] holds. There
+    /// is no source.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
+    /// 1332's D2 option A; the crate's names review settles it.
+    TooManySteps,
+    /// The node named a clock or reset specifier that is not a SYS-domain step. There is no
+    /// source.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
+    /// 1332's D2 option A; the crate's names review settles it.
+    UnsupportedSpecifier,
     /// An enabled node's `reg` yields a second region. The hardware has one register window, so
     /// the node is refused rather than mapped at its first region. There is no source.
     ///
@@ -490,6 +498,8 @@ impl DiscoverError {
             Cause::MultipleRegisterRegions => DiscoverErrorKind::MultipleRegisterRegions,
             Cause::Clocks(_) => DiscoverErrorKind::MalformedClocks,
             Cause::Resets(_) => DiscoverErrorKind::MalformedResets,
+            Cause::TooManySteps => DiscoverErrorKind::TooManySteps,
+            Cause::UnsupportedSpecifier => DiscoverErrorKind::UnsupportedSpecifier,
         }
     }
 }
@@ -506,6 +516,12 @@ impl core::fmt::Display for DiscoverError {
             }
             DiscoverErrorKind::MalformedClocks => "the watchdog node's clocks list is malformed",
             DiscoverErrorKind::MalformedResets => "the watchdog node's resets list is malformed",
+            DiscoverErrorKind::TooManySteps => {
+                "the watchdog node names more SYS-domain steps than are held"
+            }
+            DiscoverErrorKind::UnsupportedSpecifier => {
+                "the watchdog node names a clock or reset specifier that is not a SYS-domain step"
+            }
         })
     }
 }
@@ -516,6 +532,7 @@ impl core::error::Error for DiscoverError {
             Cause::Tree(error) => Some(error),
             Cause::NoRegisterWindow | Cause::MultipleRegisterRegions => None,
             Cause::Clocks(error) | Cause::Resets(error) => Some(error),
+            Cause::TooManySteps | Cause::UnsupportedSpecifier => None,
         }
     }
 }
@@ -547,21 +564,21 @@ fn list_cause(
 /// the search moves to the next node. There is no constant to fall back on, because a watchdog
 /// nobody described is not one to arm.
 ///
-/// The three outcomes are kept apart, as a BSD driver's attach keeps a device it found and cannot
-/// use apart from one that is not there:
+/// The three outcomes are kept apart, as a BSD driver's attach keeps them:
 ///
 /// - `Ok(Some(found))`: an enabled node, with its window and its clocks and resets.
 /// - `Ok(None)`: no enabled watchdog node exists.
 /// - `Err(error)`: an enabled node cannot be used. The search stops, so no later node hides it.
 ///
 /// # Errors
-/// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, the node's window sits behind
-///   a bus the tree does not translate to a physical address, or a clock or reset provider's
-///   pointer handle cannot be looked up.
+/// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, or the tree does not resolve
+///   the node's window or a clock or reset provider's pointer handle.
 /// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node has no `reg`.
 /// - [`DiscoverErrorKind::MultipleRegisterRegions`] when the node's `reg` yields a second region.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
+/// - [`DiscoverErrorKind::TooManySteps`] when the node names more than four SYS-domain steps.
+/// - [`DiscoverErrorKind::UnsupportedSpecifier`] when a specifier is not a SYS-domain step.
 /// # Examples
 /// ```
 /// use jh7110_watchdog::{DiscoverErrorKind, discover};

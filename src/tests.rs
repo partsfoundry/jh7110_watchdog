@@ -31,8 +31,6 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
             Step::DeassertReset(ResetId::new(110)),
         ]
     );
-    assert_eq!(found.clocks_and_resets.skipped_count, 0);
-    assert!(!found.clocks_and_resets.truncated);
 }
 
 #[test]
@@ -52,28 +50,46 @@ fn mainlines_node_names_the_same_lines_through_syscrg() {
     );
 }
 
-/// A step of another domain and a SYS step past the maximum are never stored, and each is said.
-#[test]
-fn a_step_of_another_domain_is_skipped_and_a_step_past_the_maximum_is_truncated() {
-    use jh7110_clock_and_reset::Error;
-    let system = |n| Ok(DeviceSpecifier::System(Step::EnableClock(ClockId::new(n))));
-    let always_on = Ok(DeviceSpecifier::AlwaysOn(Step::EnableClock(ClockId::new(
-        1,
-    ))));
-    let list: [Result<_, Error<()>>; 5] = [system(1), always_on, system(2), system(3), system(4)];
-    let found = ClocksAndResets::from_specifiers(list.into_iter()).unwrap();
-    assert_eq!(found.plan().steps().len(), 4);
-    assert_eq!((found.skipped_count, found.truncated), (1, false));
+/// A SYS-domain clock enable, as `DeviceSpecifiers` yields it.
+fn system(n: u32) -> Result<DeviceSpecifier<'static>, Cause> {
+    Ok(DeviceSpecifier::System(Step::EnableClock(ClockId::new(n))))
+}
 
-    let five = (1..=5).map(system);
-    let found = ClocksAndResets::from_specifiers(five).unwrap();
+/// A specifier outside the SYS domain names a step `discover` cannot walk, so it is refused, not
+/// counted and dropped from the plan.
+#[test]
+fn a_specifier_outside_the_sys_domain_is_refused() {
+    for other in [
+        DeviceSpecifier::SystemTopGroup(Step::EnableClock(ClockId::new(1))),
+        DeviceSpecifier::AlwaysOn(Step::EnableClock(ClockId::new(1))),
+        DeviceSpecifier::Other {
+            pointer_handle: 1,
+            cells: &[0, 0, 0, 0],
+        },
+    ] {
+        let list: [Result<DeviceSpecifier<'static>, Cause>; 2] = [system(1), Ok(other)];
+        assert_eq!(
+            ClocksAndResets::from_specifiers(list.into_iter()),
+            Err(Cause::UnsupportedSpecifier)
+        );
+    }
+}
+
+/// Four SYS steps fill `ClocksAndResets` and are walked in order; a fifth is refused, not
+/// truncated, so no caller arms a watchdog whose last line was dropped.
+#[test]
+fn a_node_with_more_sys_steps_than_held_is_refused() {
+    let found = ClocksAndResets::from_specifiers((1..=4).map(system)).unwrap();
     assert_eq!(
         found.plan().steps(),
         (1..=4)
             .map(|n| Step::EnableClock(ClockId::new(n)))
             .collect::<Vec<_>>()
     );
-    assert_eq!((found.skipped_count, found.truncated), (0, true));
+    assert_eq!(
+        ClocksAndResets::from_specifiers((1..=5).map(system)),
+        Err(Cause::TooManySteps)
+    );
 }
 
 /// No constant fallback: a caller finds nothing here, rather than an address to store to at
@@ -185,6 +201,33 @@ fn without_bus_ranges() -> Vec<u8> {
     blob
 }
 
+/// The mainline fixture with the watchdog's SYS clock provider named as the always-on one, so its
+/// clocks are specifiers outside the SYS domain.
+fn with_an_unsupported_specifier() -> Vec<u8> {
+    let mut blob = MAINLINE.to_vec();
+    let at = blob
+        .windows(23)
+        .position(|w| w == b"starfive,jh7110-syscrg\0")
+        .expect("the fixture names the SYS clock provider");
+    blob[at..at + 23].copy_from_slice(b"starfive,jh7110-aoncrg\0");
+    blob
+}
+
+/// The mainline fixture with its `clocks` grown from two specifiers to four, so the node names six
+/// SYS-domain steps where `ClocksAndResets` holds four. The `clock-names` property that follows
+/// becomes no-operation tokens, which the device tree reader skips.
+fn with_more_steps_than_held() -> Vec<u8> {
+    let mut blob = MAINLINE.to_vec();
+    let at = blob
+        .windows(16)
+        .position(|w| w[..4] == [0, 0, 0, 16] && w[12..16] == [0, 0, 0, 122])
+        .expect("the fixture lists two");
+    blob[at..at + 4].copy_from_slice(&32u32.to_be_bytes());
+    blob[at + 24..at + 40].copy_from_slice(&[0u8, 0, 0, 1, 0, 0, 0, 122, 0, 0, 0, 1, 0, 0, 0, 123]);
+    blob[at + 40..at + 48].copy_from_slice(&[0u8, 0, 0, 4, 0, 0, 0, 4]);
+    blob
+}
+
 /// **A watchdog whose `clocks` are not whole specifiers is refused, not passed over and not
 /// armed**: the node is there, and nothing its list says is trusted. The fixture's list is cut by
 /// its last cell, a no-operation token in its place.
@@ -225,6 +268,28 @@ fn a_watchdog_with_a_partial_reset_list_is_refused() {
             ..
         }
     ));
+}
+
+/// A node whose clocks come from outside the SYS domain is refused with no source: nothing was
+/// read to fail, the specifier names a step this crate cannot make.
+#[test]
+fn a_watchdog_with_a_specifier_outside_the_sys_domain_is_refused() {
+    let blob = with_an_unsupported_specifier();
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::UnsupportedSpecifier);
+    assert!(core::error::Error::source(&error).is_none());
+}
+
+/// A node naming more SYS steps than are held is refused with no source, rather than armed with
+/// the steps past the fourth dropped.
+#[test]
+fn a_watchdog_with_more_sys_steps_than_held_is_refused() {
+    let blob = with_more_steps_than_held();
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::TooManySteps);
+    assert!(core::error::Error::source(&error).is_none());
 }
 
 /// A node with no `reg` is there and gives no window, so it is refused, with no source.
@@ -296,6 +361,8 @@ fn each_discover_refusal_says_its_own_cause() {
         say(without_window()),
         say(with_two_windows()),
         say(without_bus_ranges()),
+        say(with_an_unsupported_specifier()),
+        say(with_more_steps_than_held()),
     ];
     assert_eq!(
         says,
@@ -305,10 +372,12 @@ fn each_discover_refusal_says_its_own_cause() {
             "the watchdog node has no register window",
             "the watchdog node has more than one register region",
             "the device tree cannot be read at the watchdog node",
+            "the watchdog node names a clock or reset specifier that is not a SYS-domain step",
+            "the watchdog node names more SYS-domain steps than are held",
         ]
     );
     let distinct: std::collections::BTreeSet<_> = says.iter().collect();
-    assert_eq!(distinct.len(), 5);
+    assert_eq!(distinct.len(), 7);
 }
 
 /// A write before the unlock is silently dropped by the block, and a sequence that ends

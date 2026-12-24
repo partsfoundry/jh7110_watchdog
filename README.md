@@ -46,10 +46,13 @@ base and size, the binding that matched, and the node's clocks and resets as ste
 `jh7110_clock_and_reset`. It tries the mainline binding `starfive,jh7110-wdt` first, then the
 vendor's `starfive,dskit-wdt`. A tree that names neither answers `Ok(None)`, and there is no fixed
 address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
-`ok`, so a watchdog the firmware disabled or reserved is never armed. It refuses a node that is there
-but unusable (a tree it fails to read at the node, no `reg`, a `reg` with more than one region, or
-`clocks` or `resets` that are not whole specifiers). It returns a `DiscoverError` whose `kind()`
-names the cause. The error that read the tree or the list is its `source()`.
+`ok`, so a watchdog the firmware disabled or reserved is never armed. It refuses a node that is
+there but unusable with a `DiscoverError` whose `kind()` names the cause: a tree it fails to read
+at the node, no `reg`, a `reg` with more than one region, or `clocks` or `resets` that are not
+whole specifiers. It also refuses a node with more steps of the system (SYS) domain than the four
+`ClocksAndResets` holds, or a specifier that is not a SYS-domain step, with the same error. The
+error that read the tree or the list is its `source()`; a refusal with no underlying error has
+none.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
 the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `CORE_CLOCK_HERTZ`.
@@ -147,9 +150,10 @@ harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 ### Depending on it
 
-crates.io holds 0.1.0, which carries the older names: `LOAD`, `VALUE`, `WDOGMIS`,
-`WINDOW_USED`, `ClocksAndResets::skipped` and `Discovered::base`. Until 0.2.0 publishes, depend on
-the pre-release tag from git:
+crates.io holds 0.1.0, which carries the older names `LOAD`, `VALUE`, `WDOGMIS`, `WINDOW_USED`
+and `Discovered::base`, and the fields `ClocksAndResets::skipped` and
+`ClocksAndResets::truncated`, which 0.2.0 removes. Until 0.2.0 publishes, depend on the
+pre-release tag from git:
 
 ```toml
 [dependencies]
