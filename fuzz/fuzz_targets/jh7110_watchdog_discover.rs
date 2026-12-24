@@ -14,9 +14,10 @@ fuzz_target!(|data: &[u8]| {
     match discover(&tree) {
         Ok(Some(found)) => {
             assert!(
-                found.compatible == COMPATIBLE_MAINLINE || found.compatible == COMPATIBLE_VENDOR
+                found.compatible() == COMPATIBLE_MAINLINE
+                    || found.compatible() == COMPATIBLE_VENDOR
             );
-            assert!(found.clocks_and_resets.plan().steps().len() <= 4);
+            assert!(found.clocks_and_resets().plan().steps().len() <= 4);
         }
         Ok(None) => {}
         Err(error) => {

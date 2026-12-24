@@ -18,12 +18,12 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RADON).unwrap();
     let found = discover(&tree).unwrap().unwrap();
     assert_eq!(
-        (found.base_physical_address, found.size_bytes),
+        (found.base_physical_address(), found.size_bytes()),
         (0x1307_0000, 0x1_0000)
     );
-    assert_eq!(found.compatible, COMPATIBLE_VENDOR);
+    assert_eq!(found.compatible(), COMPATIBLE_VENDOR);
     assert_eq!(
-        found.clocks_and_resets.plan().steps(),
+        found.clocks_and_resets().plan().steps(),
         &[
             Step::EnableClock(ClockId::new(123)),
             Step::EnableClock(ClockId::new(122)),
@@ -37,10 +37,10 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
 fn mainlines_node_names_the_same_lines_through_syscrg() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(MAINLINE).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!(found.base_physical_address, 0x1307_0000);
-    assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
+    assert_eq!(found.base_physical_address(), 0x1307_0000);
+    assert_eq!(found.compatible(), COMPATIBLE_MAINLINE);
     assert_eq!(
-        found.clocks_and_resets.plan().steps(),
+        found.clocks_and_resets().plan().steps(),
         &[
             Step::EnableClock(ClockId::new(122)),
             Step::EnableClock(ClockId::new(123)),
@@ -349,8 +349,8 @@ fn a_watchdog_with_a_zero_length_later_pair_is_found() {
     let blob = with_later_pair(0x1308_0000, 0);
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let found = discover(&tree).unwrap().expect("an enabled watchdog node");
-    assert_eq!(found.base_physical_address, 0x1307_0000);
-    assert_eq!(found.size_bytes, 0x1_0000);
+    assert_eq!(found.base_physical_address(), 0x1307_0000);
+    assert_eq!(found.size_bytes(), 0x1_0000);
 }
 
 /// The device tree crate's error is reachable through `source()`, and only there.
@@ -590,8 +590,8 @@ fn a_disabled_watchdog_is_passed_over() {
 fn a_reserved_node_hands_the_search_to_the_next_usable_one() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RESERVED_THEN_OK).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!(found.base_physical_address, 0x1308_0000);
-    assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
+    assert_eq!(found.base_physical_address(), 0x1308_0000);
+    assert_eq!(found.compatible(), COMPATIBLE_MAINLINE);
 }
 
 /// The value is a string with its terminating zero, so a value without it, an empty one and one
@@ -612,4 +612,16 @@ fn only_absent_okay_and_ok_are_usable() {
     ] {
         assert!(!status_is_okay(Some(refused)), "{refused:?}");
     }
+}
+
+/// A caller keys a table by a refusal or keeps one after returning it.
+#[test]
+fn the_value_types_are_copy_and_hash() {
+    fn is_a_copyable_key<T: Copy + Eq + core::hash::Hash>() {}
+    is_a_copyable_key::<Access>();
+    is_a_copyable_key::<LoadError>();
+    is_a_copyable_key::<ClocksAndResets>();
+    is_a_copyable_key::<Discovered>();
+    is_a_copyable_key::<DiscoverError>();
+    is_a_copyable_key::<DiscoverErrorKind>();
 }

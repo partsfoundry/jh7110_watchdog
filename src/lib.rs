@@ -113,7 +113,7 @@ pub const COMPATIBLE_VENDOR: &[u8] = b"starfive,dskit-wdt";
 /// One register access in a sequence the caller walks in order.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Access {
     /// Store `value` at `offset`.
     ///
@@ -228,7 +228,7 @@ pub const fn disarm_sequence() -> [Access; 3] {
 /// **Why [`load_for`] gives no count.**
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum LoadError {
     /// The time asked for is under two ticks at the rate, so half its ticks is zero, and a zero
@@ -341,7 +341,7 @@ const MAXIMUM_STEPS: usize = 4;
 /// specifier outside the SYS domain, rather than answer a plan with steps dropped.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ClocksAndResets {
     steps: [Step<System>; MAXIMUM_STEPS],
@@ -381,30 +381,55 @@ impl ClocksAndResets {
     }
 }
 
-/// What [`discover`] found. Only [`discover`] builds one, so it is `#[non_exhaustive]`: a later
-/// field breaks no caller.
+/// What [`discover`] found. Only [`discover`] builds one, and its fields are read through
+/// accessors, so a later field breaks no caller.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Discovered {
+    /// Physical base of the window.
+    base_physical_address: u64,
+    /// The window's size in bytes.
+    size_bytes: u64,
+    /// The binding that matched.
+    compatible: &'static [u8],
+    /// The clocks and resets of the node.
+    clocks_and_resets: ClocksAndResets,
+}
+
+impl Discovered {
     /// Physical base of the watchdog's window, from the one region of the node's `reg` whose size
     /// is not zero. [`discover`] refuses a node whose `reg` yields a second region.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub base_physical_address: u64,
+    #[must_use]
+    pub const fn base_physical_address(&self) -> u64 {
+        self.base_physical_address
+    }
+
     /// The window's size in bytes, as the tree states it.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub size_bytes: u64,
+    #[must_use]
+    pub const fn size_bytes(&self) -> u64 {
+        self.size_bytes
+    }
+
     /// Which binding matched.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub compatible: &'static [u8],
+    #[must_use]
+    pub const fn compatible(&self) -> &'static [u8] {
+        self.compatible
+    }
+
     /// The node's own clocks and resets, as SYS-domain steps, clocks first.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub clocks_and_resets: ClocksAndResets,
+    #[must_use]
+    pub const fn clocks_and_resets(&self) -> &ClocksAndResets {
+        &self.clocks_and_resets
+    }
 }
 
 /// **Why [`discover`] refuses a watchdog node it found.** A node that is there and cannot be used
@@ -413,7 +438,7 @@ pub struct Discovered {
 /// [`source`](core::error::Error::source).
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct DiscoverError {
     cause: Cause,
@@ -421,7 +446,7 @@ pub struct DiscoverError {
 
 /// What a [`DiscoverError`] holds. Private, so a dependency's error type is never part of this
 /// crate's interface.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Cause {
     /// The tree could not be read at the node.
     Tree(device_tree_blob::Error),
@@ -588,7 +613,7 @@ fn list_cause(
 ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
 /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
 /// match discover(&tree) {
-///     Ok(Some(found)) => assert_eq!(found.base_physical_address, 0x1307_0000),
+///     Ok(Some(found)) => assert_eq!(found.base_physical_address(), 0x1307_0000),
 ///     Ok(None) => unreachable!("the tree has a watchdog node"),
 ///     // A watchdog node that cannot be used: report it, rather than run as if none were there.
 ///     Err(error) => match error.kind() {
