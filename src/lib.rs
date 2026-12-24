@@ -19,6 +19,24 @@
 //!
 //! Name: ratified 2026-12-16 (UTC).
 
+//! # Examples
+//!
+//! ```
+//! use jh7110_watchdog::{Access, CORE_CLOCK_HERTZ, RELOAD_COUNT, arm_sequence, load_for};
+//!
+//! let load = load_for(60, CORE_CLOCK_HERTZ)?;
+//! let mut window = [0_u32; 0x1000 / 4];
+//! for access in arm_sequence(load) {
+//!     match access {
+//!         Access::Write { offset, value } => window[offset as usize / 4] = value,
+//!         Access::Set { offset, mask } => window[offset as usize / 4] |= mask,
+//!         Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
+//!     }
+//! }
+//! assert_eq!(window[RELOAD_COUNT as usize / 4], load);
+//! # Ok::<(), jh7110_watchdog::LoadError>(())
+//! ```
+
 //! # BUGS
 //!
 //! - Run on one `VisionFive` 2 board, netbooted only (2026-10-22); a reset back into a card boot is
@@ -174,6 +192,16 @@ const CLEAR_INTERRUPT: Access = Access::Write {
 /// (which would otherwise make the next zero the resetting one), load the count, and only then
 /// start it.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{Access, LOCK, RELOAD_COUNT, UNLOCK_KEY, arm_sequence};
+///
+/// let sequence = arm_sequence(720_000_000);
+/// assert_eq!(sequence[0], Access::Write { offset: LOCK, value: UNLOCK_KEY });
+/// assert!(sequence.contains(&Access::Write { offset: RELOAD_COUNT, value: 720_000_000 }));
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn arm_sequence(load: u32) -> [Access; 7] {
@@ -204,6 +232,16 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 /// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing
 /// else is written.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{Access, INTERRUPT_CLEAR, RELOAD_COUNT, pet_sequence};
+///
+/// let sequence = pet_sequence();
+/// assert!(sequence.contains(&Access::Write { offset: INTERRUPT_CLEAR, value: 1 }));
+/// assert!(!sequence.iter().any(|a| matches!(a, Access::Write { offset: RELOAD_COUNT, .. })));
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn pet_sequence() -> [Access; 3] {
@@ -211,6 +249,15 @@ pub const fn pet_sequence() -> [Access; 3] {
 }
 
 /// **Stop it**, NetBSD's `jh7110_wdt_stop`: the counter halts and neither expiry can happen.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{Access, CONTROL, CONTROL_ENABLE, disarm_sequence};
+///
+/// let stop = Access::Clear { offset: CONTROL, mask: CONTROL_ENABLE };
+/// assert!(disarm_sequence().contains(&stop));
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -265,6 +312,16 @@ impl core::error::Error for LoadError {}
 /// - [`LoadError::TooLarge`] when the count does not fit the 32-bit load register, or the ticks
 ///   overflow 64 bits.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, LoadError, load_for};
+///
+/// assert_eq!(load_for(60, CORE_CLOCK_HERTZ)?, 720_000_000);
+/// assert_eq!(load_for(0, CORE_CLOCK_HERTZ), Err(LoadError::Zero));
+/// # Ok::<(), LoadError>(())
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadError> {
     let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
@@ -283,6 +340,14 @@ pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadE
 /// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, rounded down.
 /// Zero when `hertz` is zero.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, reset_after_tenths};
+///
+/// assert_eq!(reset_after_tenths(720_000_000, CORE_CLOCK_HERTZ), 600);
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
@@ -293,6 +358,14 @@ pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
 }
 
 /// The longest reset this block can arm at `hertz`, in whole seconds.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, maximum_reset_after_seconds};
+///
+/// assert_eq!(maximum_reset_after_seconds(CORE_CLOCK_HERTZ), 357);
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -306,6 +379,15 @@ pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
 /// **The counter's rate as measured**: it fell from `before` to `after` while a timer the caller
 /// trusts advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
 /// reloaded), measures zero. A rate past `u64::MAX` answers `u64::MAX`.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::measured_hertz;
+///
+/// // 400,000 ticks are 100 milliseconds of a 4 megahertz timer.
+/// assert_eq!(measured_hertz(720_000_000, 717_600_000, 400_000, 4_000_000), 24_000_000);
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -324,6 +406,15 @@ pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: 
 /// **Does the measured rate agree with the rate the count was computed for?** Within 5 %: wide
 /// enough for a measurement over a fraction of a second, narrow enough that a counter on the wrong
 /// clock (a divided bus clock, or a halted one) is refused rather than armed at the wrong time.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, rate_agrees};
+///
+/// assert!(rate_agrees(23_500_000, CORE_CLOCK_HERTZ));
+/// assert!(!rate_agrees(12_000_000, CORE_CLOCK_HERTZ));
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -351,6 +442,21 @@ pub struct ClocksAndResets {
 
 impl ClocksAndResets {
     /// The steps to walk, clocks before resets.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jh7110_clock_and_reset::Step;
+    /// use jh7110_watchdog::discover;
+    ///
+    /// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
+    /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
+    /// let found = discover(&tree).expect("a usable node").expect("a watchdog node");
+    /// let plan = found.clocks_and_resets().plan();
+    /// assert_eq!(plan.steps().len(), 4);
+    /// assert!(matches!(plan.steps()[0], Step::EnableClock(_)));
+    /// ```
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
@@ -384,6 +490,20 @@ impl ClocksAndResets {
 
 /// What [`discover`] found. Only [`discover`] builds one, and its fields are read through
 /// accessors, so a later field breaks no caller.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{COMPATIBLE_MAINLINE, discover};
+///
+/// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
+/// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
+/// let found = discover(&tree).expect("a usable node").expect("a watchdog node");
+/// assert_eq!(found.base_physical_address(), 0x1307_0000);
+/// assert_eq!(found.size_bytes(), 0x1_0000);
+/// assert_eq!(found.compatible(), COMPATIBLE_MAINLINE);
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -515,6 +635,25 @@ pub enum DiscoverErrorKind {
 
 impl DiscoverError {
     /// Which case this is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jh7110_watchdog::{DiscoverErrorKind, discover};
+    ///
+    /// let mut blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"))
+    /// .to_vec();
+    /// let at = blob
+    ///     .windows(23)
+    ///     .position(|w| w == b"starfive,jh7110-syscrg\0")
+    ///     .expect("the fixture names the SYS clock provider");
+    /// // Name the always-on clock provider instead, whose clocks are outside the SYS domain.
+    /// blob[at..at + 23].copy_from_slice(b"starfive,jh7110-aoncrg\0");
+    /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).expect("a well-formed blob");
+    /// let error = discover(&tree).expect_err("the node cannot be used");
+    /// assert_eq!(error.kind(), DiscoverErrorKind::UnsupportedSpecifier);
+    /// ```
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
