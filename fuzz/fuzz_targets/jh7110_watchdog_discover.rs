@@ -23,7 +23,12 @@ fuzz_target!(|data: &[u8]| {
             assert!(!error.to_string().is_empty());
             assert_eq!(
                 core::error::Error::source(&error).is_some(),
-                error.kind() != DiscoverErrorKind::NoRegisterWindow
+                matches!(
+                    error.kind(),
+                    DiscoverErrorKind::UnreadableTree
+                        | DiscoverErrorKind::MalformedClocks
+                        | DiscoverErrorKind::MalformedResets
+                )
             );
         }
     }

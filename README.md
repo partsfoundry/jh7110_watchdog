@@ -47,9 +47,9 @@ base and size, the binding that matched, and the node's clocks and resets as ste
 vendor's `starfive,dskit-wdt`. A tree that names neither answers `Ok(None)`, and there is no fixed
 address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
 `ok`, so a watchdog the firmware disabled or reserved is never armed. It refuses a node that is there
-but unusable (a tree it fails to read at the node, no `reg`, or `clocks` or `resets` that are not
-whole specifiers) with a `DiscoverError` whose `kind()` names the cause. The error that
-read the tree or the list is its `source()`.
+but unusable (a tree it fails to read at the node, no `reg`, a `reg` with more than one region, or
+`clocks` or `resets` that are not whole specifiers). It returns a `DiscoverError` whose `kind()`
+names the cause. The error that read the tree or the list is its `source()`.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
 the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `CORE_CLOCK_HERTZ`.
@@ -180,9 +180,8 @@ first build needs network access.
   checks it against a measurement.
 - A pet has run on hardware only with the count near full. Clearing a pending first expiry is
   unseen; it relies on `SP805` reloading the count when a write clears the interrupt.
-- `discover` reads only the first region of the node's `reg`. A tree whose parent bus declares the
-  wrong cell counts can give a wrong base, 0 included, so check `base_physical_address` and
-  `size_bytes` before mapping the window.
+- `discover` trusts the parent bus's cell counts. Wrong counts that still give one region, such as
+  three address cells and one size cell, give a wrong `base_physical_address`.
 
 ## How it differs from what a stranger would reach for
 
