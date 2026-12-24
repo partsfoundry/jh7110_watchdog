@@ -327,9 +327,10 @@ pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: 
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
-pub const fn rate_agrees(measured: u64, expected: u64) -> bool {
-    let slack = expected / 20;
-    measured >= expected - slack && measured <= expected.saturating_add(slack)
+pub const fn rate_agrees(measured_hertz: u64, expected_hertz: u64) -> bool {
+    let slack_hertz = expected_hertz / 20;
+    measured_hertz >= expected_hertz - slack_hertz
+        && measured_hertz <= expected_hertz.saturating_add(slack_hertz)
 }
 
 /// The steps [`ClocksAndResets`] holds: the published trees name two clocks and two resets.
