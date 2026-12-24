@@ -32,13 +32,13 @@ assert_eq!(reset_after_tenths(load, CORE_CLOCK_HERTZ), 600);
 let mut window = [0u32; 0x1000 / 4];
 for access in arm_sequence(load) {
     match access {
-        Access::Write { offset, value } => window[offset / 4] = value,
-        Access::Set { offset, mask } => window[offset / 4] |= mask,
-        Access::Clear { offset, mask } => window[offset / 4] &= !mask,
+        Access::Write { offset, value } => window[offset as usize / 4] = value,
+        Access::Set { offset, mask } => window[offset as usize / 4] |= mask,
+        Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
     }
 }
-assert_eq!(window[jh7110_watchdog::RELOAD_COUNT / 4], load);
-assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
+assert_eq!(window[jh7110_watchdog::RELOAD_COUNT as usize / 4], load);
+assert_eq!(window[jh7110_watchdog::CONTROL as usize / 4], 0b11);
 ```
 
 `discover` reads a flattened device tree with `device_tree_blob` and answers the window's physical

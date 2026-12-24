@@ -302,6 +302,23 @@ fn a_watchdog_with_no_window_is_refused() {
     assert!(core::error::Error::source(&error).is_none());
 }
 
+/// A node whose one region has no size yields no region, so it is refused as one with no `reg`
+/// is, with no source.
+#[test]
+fn a_watchdog_whose_only_region_is_empty_is_refused() {
+    let mut blob = MAINLINE.to_vec();
+    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let at = blob
+        .windows(16)
+        .position(|w| w == value)
+        .expect("the fixture has the watchdog's window");
+    blob[at + 8..at + 16].fill(0);
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::NoRegisterWindow);
+    assert!(core::error::Error::source(&error).is_none());
+}
+
 /// A node whose `reg` yields two register windows is refused, so its first region is never
 /// mapped. The fixture's 16-byte `reg` gives two regions once `soc` counts one cell for each
 /// number.
@@ -425,7 +442,7 @@ fn arming_stops_the_timer_before_loading_and_starts_it_last_with_reset_already_o
     assert!(reset_on < start);
 }
 
-/// The offsets, key and control bits as NetBSD's `jh7110_wdt.c` (revision 1.1) and Arm's `SP805`
+/// The offsets, key and control bits as NetBSD's `jh7110_wdt.c` (revision 1.2) and Arm's `SP805`
 /// manual give them: only a literal here pins them, since every sequence reads the constants.
 #[test]
 fn register_layout_matches_the_driver_and_the_arm_manual() {

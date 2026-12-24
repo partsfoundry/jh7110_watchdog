@@ -9,7 +9,7 @@
 //! shown to be that part. It counts down twice before it resets, so [`load_for`] halves the time
 //! asked for. Writes are refused until [`UNLOCK_KEY`] is in [`LOCK`], so each sequence unlocks
 //! first and locks last. Sources: NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c`
-//! (revision 1.1, commit `b5c3b752fddf`) for the offsets, the control bits and the three
+//! (revision 1.2, commit `e1ebb1113568`) for the offsets, the control bits and the three
 //! sequences; Arm's `DDI 0270` for what each `SP805` register does; NetBSD's
 //! `sys/arch/riscv/starfive/jh7110_clkc.c` (revision 1.8, commit `f8eb5459e242`) for the core
 //! clock's parent and the clock numbers; the JH7110 technical reference manual (`StarFive`
@@ -42,20 +42,20 @@ use jh7110_clock_and_reset::{
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "WDOGLOAD")]
-pub const RELOAD_COUNT: usize = 0x000;
+pub const RELOAD_COUNT: u32 = 0x000;
 /// `WDOGVALUE`: the count now. Read only.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "WDOGVALUE")]
-pub const REMAINING_COUNT: usize = 0x004;
+pub const REMAINING_COUNT: u32 = 0x004;
 /// `WDOGCONTROL`: [`CONTROL_ENABLE`] and [`CONTROL_RESET_ENABLE`].
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const CONTROL: usize = 0x008;
+pub const CONTROL: u32 = 0x008;
 /// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`RELOAD_COUNT`].
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const INTERRUPT_CLEAR: usize = 0x00c;
+pub const INTERRUPT_CLEAR: u32 = 0x00c;
 /// `WDOGMIS`: nonzero while the first expiry's interrupt is raised, so the next zero resets. Arm's
 /// `SP805` manual calls offset `0x014` `WDOGMIS`, the masked interrupt status, and NetBSD's
 /// `jh7110_wdt.c` calls it `JH7110_WDT_MIS`.
@@ -64,11 +64,11 @@ pub const INTERRUPT_CLEAR: usize = 0x00c;
 #[doc(alias = "interrupt status")]
 #[doc(alias = "masked interrupt status")]
 #[doc(alias = "WDOGMIS")]
-pub const MASKED_INTERRUPT_STATUS: usize = 0x014;
+pub const MASKED_INTERRUPT_STATUS: u32 = 0x014;
 /// `WDOGLOCK`: [`UNLOCK_KEY`] opens every other register to writes; anything else closes them.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const LOCK: usize = 0xc00;
+pub const LOCK: u32 = 0xc00;
 /// The unlock key of the `SP805` layout (Arm `DDI 0270`), which this block shares.
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -122,7 +122,7 @@ pub enum Access {
         /// Byte offset in the window.
         ///
         /// Name: ratified 2026-12-16 (UTC).
-        offset: usize,
+        offset: u32,
         /// The word stored.
         ///
         /// Name: ratified 2026-12-16 (UTC).
@@ -135,7 +135,7 @@ pub enum Access {
         /// Byte offset in the window.
         ///
         /// Name: ratified 2026-12-16 (UTC).
-        offset: usize,
+        offset: u32,
         /// The bits set.
         ///
         /// Name: ratified 2026-12-16 (UTC).
@@ -148,7 +148,7 @@ pub enum Access {
         /// Byte offset in the window.
         ///
         /// Name: ratified 2026-12-16 (UTC).
-        offset: usize,
+        offset: u32,
         /// The bits cleared.
         ///
         /// Name: ratified 2026-12-16 (UTC).
