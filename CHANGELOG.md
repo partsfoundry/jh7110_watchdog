@@ -23,6 +23,14 @@ sentence beside it.
   that is not a SYS-domain step, with `DiscoverErrorKind::UnsupportedSpecifier`. `ClocksAndResets`
   loses its `truncated` and `skipped` fields, because no such node answers `Ok`. Both variant names
   remain provisional until the crate's names review.
+- Breaking: each register offset, and the `offset` of each `Access`, is a `u32`, because the window
+  is 64 KiB on every target. A caller that indexes memory converts it.
+- Breaking: `Discovered` has accessors where it had public fields, so a later field breaks no
+  caller. `clocks_and_resets()` answers a reference.
+- `Access`, `LoadError`, `ClocksAndResets`, `Discovered` and `DiscoverError` implement `Hash`, and
+  `DiscoverError` implements `Copy`.
+- The package holds the source, the tests, the falsification patches, the README, this file and the
+  licenses, and none of the repository's workflows.
 
 ## 0.1.0 (2026-12-15)
 

@@ -2,12 +2,16 @@
 # or revision the claims were read from and the date (UTC) it was read. The template's check holds
 # this file and the section together, and its weekly run opens an issue when one of them moves.
 #
-# The list holds no crate because no crate compares. The watchdog is one part of the StarFive
-# JH7110, and crates.io holds no crate that turns a duration into the count the block loads or
-# finds the block in a device tree. The section names the kernel driver a reader would reach for
-# instead, NetBSD's `jh7110_wdt.c`, at the commit this crate read it from.
+# `arm-sp805` drives the part whose register layout this block follows. No crate on crates.io turns
+# a duration into this block's count or finds the block in a device tree, so the section also names
+# the kernel driver this crate was read from, NetBSD's `jh7110_wdt.c`, at its commit.
 
 other-names = ["e1ebb1113568"]
+
+[[crate]]
+name = "arm-sp805"
+version = "0.3.0"
+read = 2026-12-24
 
 [[project]]
 name = "jh7110_wdt.c"

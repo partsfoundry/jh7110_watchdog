@@ -9,6 +9,8 @@ repository = "https://github.com/partsfoundry/jh7110_watchdog"
 readme = "README.md"
 keywords = ["no-std", "watchdog", "driver", "jh7110", "starfive"]
 categories = ["no-std", "no-std::no-alloc", "embedded", "hardware-support"]
+documentation = "https://docs.rs/jh7110_watchdog"
+include = ["/src/**", "/tests/**", "/README.md", "/CHANGELOG.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/falsifications/**"]
 
 # no_std for bare metal, std for host tests. This crate owns the register offsets, the arm, pet and
 # disarm sequences, the timing arithmetic and the device-tree query. No unsafe code and no raw
