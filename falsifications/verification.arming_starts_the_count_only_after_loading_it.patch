@@ -6,11 +6,13 @@ value, runs for the first moments of the arm.
 Expected to fail: the harness's `assert!(loaded)` at the `CONTROL_ENABLE` set.
 This weakening is a move, so falsify.py --record refuses it and it carries no Region: line; exact-falsification-patches holds it to its exact line.
 
+Region: 1 src/lib.rs - sha256:6f0c5a714a168ea56c6564af5b0db1788a80303e935fe389877bc40953810a11
+
 diff --git a/src/lib.rs b/src/lib.rs
 index 114bf0b..4fc36db 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -188,14 +188,14 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
+@@ -216,14 +216,14 @@
              mask: CONTROL_RESET_ENABLE,
          },
          CLEAR_INTERRUPT,
