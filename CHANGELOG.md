@@ -5,12 +5,11 @@ sentence beside it.
 
 ## 0.2.0-pre.1
 
-- Breaking: six names change, and each one now says what the item is.
+- Breaking: five names change, and each one now says what the item is.
   `LOAD` is now `RELOAD_COUNT`, which keeps the reload it performs.
   `VALUE` is now `REMAINING_COUNT`, because the register counts down.
   `WDOGMIS` is now `MASKED_INTERRUPT_STATUS`, which drops the `WDOG` prefix like its siblings.
   `WINDOW_USED` is now `WINDOW_USED_BYTES`, which carries its unit.
-  `ClocksAndResets::skipped` is now `skipped_count`, because it is a count beside a bool.
   `Discovered::base` is now `base_physical_address`, because it is a physical address.
   Each old register spelling stays reachable as a `#[doc(alias)]`.
 - Breaking: `discover` takes the `DeviceTreeBlob` of `device_tree_blob` 0.2.0, and an error's
@@ -18,6 +17,11 @@ sentence beside it.
   0.2.0.
 - `discover` takes the first region of a watchdog node's `reg` and reads no later one. 0.1.0 refused
   a node with a second region as `UnreadableTree`.
+- Breaking: `discover` refuses a node naming more clock and reset steps of the system (SYS) domain
+  than `ClocksAndResets` holds, with `DiscoverErrorKind::TooManySteps`. It also refuses a specifier
+  that is not a SYS-domain step, with `DiscoverErrorKind::UnsupportedSpecifier`. `ClocksAndResets`
+  loses its `truncated` and `skipped` fields, because no such node answers `Ok`. Both variant names
+  remain provisional until the crate's names review.
 
 ## 0.1.0 (2026-12-15)
 
