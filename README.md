@@ -48,11 +48,11 @@ vendor's `starfive,dskit-wdt`. A tree that names neither answers `Ok(None)`, and
 address to fall back on. It passes over a node whose `status` is anything but absent, `okay` or
 `ok`, so a watchdog the firmware disabled or reserved is never armed. It refuses a node that is
 there but unusable with a `DiscoverError` whose `kind()` names the cause. The cause is a tree it
-fails to read at the node, no `reg`, a `reg` with more than one region, or `clocks` or `resets` that
-are not whole specifiers. It also refuses a node with more steps of the system (SYS) domain than the
-four `ClocksAndResets` holds, or a specifier that is not a SYS-domain step, with the same error. The
-error that read the tree or the list is its `source()`; a refusal with no underlying error has
-none.
+fails to read at the node, a `reg` that is absent or yields no region, one with more than one
+region, or `clocks` or `resets` that are not whole specifiers. It also refuses a node with more
+steps of the system (SYS) domain than the four `ClocksAndResets` holds, or a specifier that is not a
+SYS-domain step, with the same error. The error that read the tree or the list is its `source()`; a
+refusal with no underlying error has none.
 
 Before arming, a caller can check the clock. Read the count twice against a timer it trusts, pass
 the readings to `measured_hertz`, and refuse to arm unless `rate_agrees` with `CORE_CLOCK_HERTZ`.

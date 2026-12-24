@@ -425,7 +425,7 @@ pub struct DiscoverError {
 enum Cause {
     /// The tree could not be read at the node.
     Tree(device_tree_blob::Error),
-    /// An enabled node has no `reg`.
+    /// An enabled node's `reg` is absent or yields no region.
     NoRegisterWindow,
     /// An enabled node's `reg` yields more than one region.
     MultipleRegisterRegions,
@@ -451,7 +451,7 @@ pub enum DiscoverErrorKind {
     ///
     /// Name: ratified 2026-12-16 (UTC).
     UnreadableTree,
-    /// An enabled node has no `reg`. There is no source.
+    /// An enabled node's `reg` is absent or yields no region. There is no source.
     ///
     /// Name: ratified 2026-12-16 (UTC).
     NoRegisterWindow,
@@ -481,8 +481,9 @@ pub enum DiscoverErrorKind {
     /// the node is refused rather than mapped at its first region. There is no source.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/35-refuse-second-region; considered
-    /// `SecondRegisterRegion`, which the ordinal rule refuses, `ExtraRegisterRegion` and
-    /// `TooManyRegisterRegions`. A names review ratifies or renames it.
+    /// `SecondRegisterRegion`, which the ordinal rule refuses, `ExtraRegisterRegion`,
+    /// `TooManyRegisterRegions` and `MultipleRegisterWindows`, after `NoRegisterWindow`. A names
+    /// review ratifies or renames it.
     MultipleRegisterRegions,
 }
 
@@ -573,7 +574,7 @@ fn list_cause(
 /// # Errors
 /// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, or the tree does not resolve
 ///   the node's window or a clock or reset provider's pointer handle.
-/// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node has no `reg`.
+/// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node's `reg` is absent or yields no region.
 /// - [`DiscoverErrorKind::MultipleRegisterRegions`] when the node's `reg` yields a second region.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
