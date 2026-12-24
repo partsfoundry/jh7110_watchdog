@@ -127,6 +127,58 @@ fn without_window() -> Vec<u8> {
     blob
 }
 
+/// The mainline fixture with the watchdog's `reg` cut into two pairs: `soc` counts one cell for
+/// each number, so the 16-byte `reg` gives two regions.
+fn with_two_windows() -> Vec<u8> {
+    let mut blob = MAINLINE.to_vec();
+    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let at = blob
+        .windows(16)
+        .position(|w| w == value)
+        .expect("the fixture has the watchdog's window");
+    let pairs = [0x1307_0000_u32, 0x1_0000, 0x1308_0000, 0x1_0000];
+    for (cell, number) in blob[at..at + 16]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pairs)
+    {
+        *cell = number.to_be_bytes();
+    }
+    let strings = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
+    for name in [&b"#address-cells\0"[..], b"#size-cells\0"] {
+        let offset = blob[strings..]
+            .windows(name.len())
+            .position(|w| w == name)
+            .expect("the fixture names both cell counts");
+        let mut property = vec![0, 0, 0, 3, 0, 0, 0, 4];
+        property.extend_from_slice(&u32::try_from(offset).unwrap().to_be_bytes());
+        property.extend_from_slice(&[0, 0, 0, 2]);
+        while let Some(at) = blob.windows(16).position(|w| w == property) {
+            blob[at + 15] = 1;
+        }
+    }
+    blob
+}
+
+/// The mainline fixture with a second pair, `start` and `size_bytes`, in the watchdog's `reg`. The
+/// pair and three no-operation tokens replace the `clocks` property after it.
+fn with_later_pair(start: u64, size_bytes: u64) -> Vec<u8> {
+    let mut blob = MAINLINE.to_vec();
+    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let at = blob
+        .windows(16)
+        .position(|w| w == value)
+        .expect("the fixture has the watchdog's window");
+    blob[at - 8..at - 4].copy_from_slice(&32_u32.to_be_bytes());
+    blob[at + 16..at + 24].copy_from_slice(&start.to_be_bytes());
+    blob[at + 24..at + 32].copy_from_slice(&size_bytes.to_be_bytes());
+    for token in blob[at + 32..at + 44].as_chunks_mut::<4>().0.iter_mut() {
+        *token = [0, 0, 0, 4];
+    }
+    blob
+}
+
 /// The mainline fixture with the `soc` node's empty `ranges` replaced by no-operation tokens.
 fn without_bus_ranges() -> Vec<u8> {
     let mut blob = MAINLINE.to_vec();
@@ -250,38 +302,34 @@ fn a_watchdog_with_no_window_is_refused() {
     assert!(core::error::Error::source(&error).is_none());
 }
 
-/// A node with two register windows is found at its first: the later pair is never read. The
-/// fixture's 16-byte `reg` becomes two pairs once `soc` counts one cell for each number.
+/// A node whose `reg` yields two register windows is refused, so its first region is never
+/// mapped. The fixture's 16-byte `reg` gives two regions once `soc` counts one cell for each
+/// number.
 #[test]
-fn a_watchdog_with_two_windows_is_found_at_its_first() {
-    let mut blob = MAINLINE.to_vec();
-    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
-    let at = blob
-        .windows(16)
-        .position(|w| w == value)
-        .expect("the fixture has the watchdog's window");
-    let pairs = [0x1307_0000_u32, 0x1_0000, 0x1308_0000, 0x1_0000];
-    for (cell, number) in blob[at..at + 16]
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(pairs)
-    {
-        *cell = number.to_be_bytes();
-    }
-    let strings = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
-    for name in [&b"#address-cells\0"[..], b"#size-cells\0"] {
-        let offset = blob[strings..]
-            .windows(name.len())
-            .position(|w| w == name)
-            .expect("the fixture names both cell counts");
-        let mut property = vec![0, 0, 0, 3, 0, 0, 0, 4];
-        property.extend_from_slice(&u32::try_from(offset).unwrap().to_be_bytes());
-        property.extend_from_slice(&[0, 0, 0, 2]);
-        while let Some(at) = blob.windows(16).position(|w| w == property) {
-            blob[at + 15] = 1;
-        }
-    }
+fn a_watchdog_with_two_windows_is_refused() {
+    let blob = with_two_windows();
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::MultipleRegisterRegions);
+    assert!(core::error::Error::source(&error).is_none());
+}
+
+/// A later pair that runs past the address space is the tree's refusal, with its source.
+#[test]
+fn a_watchdog_with_a_malformed_later_pair_is_an_unreadable_tree() {
+    let blob = with_later_pair(u64::MAX, 0x1_0000);
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::UnreadableTree);
+    let source = core::error::Error::source(&error).unwrap();
+    let source = source.downcast_ref::<device_tree_blob::Error>().unwrap();
+    assert_eq!(source.kind(), device_tree_blob::ErrorKind::RegionOverflow);
+}
+
+/// A zero-length later pair is no region, so the node keeps its one window.
+#[test]
+fn a_watchdog_with_a_zero_length_later_pair_is_found() {
+    let blob = with_later_pair(0x1308_0000, 0);
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let found = discover(&tree).unwrap().expect("an enabled watchdog node");
     assert_eq!(found.base_physical_address, 0x1307_0000);
@@ -311,6 +359,7 @@ fn each_discover_refusal_says_its_own_cause() {
         say(with_list_cut(122)),
         say(with_list_cut(109)),
         say(without_window()),
+        say(with_two_windows()),
         say(without_bus_ranges()),
         say(with_an_unsupported_specifier()),
         say(with_more_steps_than_held()),
@@ -321,13 +370,14 @@ fn each_discover_refusal_says_its_own_cause() {
             "the watchdog node's clocks list is malformed",
             "the watchdog node's resets list is malformed",
             "the watchdog node has no register window",
+            "the watchdog node has more than one register region",
             "the device tree cannot be read at the watchdog node",
             "the watchdog node names a clock or reset specifier that is not a SYS-domain step",
             "the watchdog node names more SYS-domain steps than are held",
         ]
     );
     let distinct: std::collections::BTreeSet<_> = says.iter().collect();
-    assert_eq!(distinct.len(), 6);
+    assert_eq!(distinct.len(), 7);
 }
 
 /// A write before the unlock is silently dropped by the block, and a sequence that ends

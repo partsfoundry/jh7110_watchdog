@@ -388,8 +388,8 @@ impl ClocksAndResets {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Discovered {
-    /// Physical base of the watchdog's window, from the first region of the node's `reg` whose size
-    /// is not zero. [`discover`] reads no later region.
+    /// Physical base of the watchdog's window, from the one region of the node's `reg` whose size
+    /// is not zero. [`discover`] refuses a node whose `reg` yields a second region.
     ///
     /// Name: ratified 2026-12-16 (UTC).
     pub base_physical_address: u64,
@@ -425,8 +425,10 @@ pub struct DiscoverError {
 enum Cause {
     /// The tree could not be read at the node.
     Tree(device_tree_blob::Error),
-    /// An enabled node has no `reg`.
+    /// An enabled node's `reg` is absent or yields no region.
     NoRegisterWindow,
+    /// An enabled node's `reg` yields more than one region.
+    MultipleRegisterRegions,
     /// The node's `clocks` are not whole specifiers.
     Clocks(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
     /// The node's `resets` are not whole specifiers.
@@ -449,7 +451,7 @@ pub enum DiscoverErrorKind {
     ///
     /// Name: ratified 2026-12-16 (UTC).
     UnreadableTree,
-    /// An enabled node has no `reg`. There is no source.
+    /// An enabled node's `reg` is absent or yields no region. There is no source.
     ///
     /// Name: ratified 2026-12-16 (UTC).
     NoRegisterWindow,
@@ -475,6 +477,14 @@ pub enum DiscoverErrorKind {
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
     /// 1332's D2 option A; the crate's names review settles it.
     UnsupportedSpecifier,
+    /// An enabled node's `reg` yields a second region. The hardware has one register window, so
+    /// the node is refused rather than mapped at its first region. There is no source.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/35-refuse-second-region; considered
+    /// `SecondRegisterRegion`, which the ordinal rule refuses, `ExtraRegisterRegion`,
+    /// `TooManyRegisterRegions` and `MultipleRegisterWindows`, after `NoRegisterWindow`. A names
+    /// review ratifies or renames it.
+    MultipleRegisterRegions,
 }
 
 impl DiscoverError {
@@ -486,6 +496,7 @@ impl DiscoverError {
         match self.cause {
             Cause::Tree(_) => DiscoverErrorKind::UnreadableTree,
             Cause::NoRegisterWindow => DiscoverErrorKind::NoRegisterWindow,
+            Cause::MultipleRegisterRegions => DiscoverErrorKind::MultipleRegisterRegions,
             Cause::Clocks(_) => DiscoverErrorKind::MalformedClocks,
             Cause::Resets(_) => DiscoverErrorKind::MalformedResets,
             Cause::TooManySteps => DiscoverErrorKind::TooManySteps,
@@ -501,6 +512,9 @@ impl core::fmt::Display for DiscoverError {
                 "the device tree cannot be read at the watchdog node"
             }
             DiscoverErrorKind::NoRegisterWindow => "the watchdog node has no register window",
+            DiscoverErrorKind::MultipleRegisterRegions => {
+                "the watchdog node has more than one register region"
+            }
             DiscoverErrorKind::MalformedClocks => "the watchdog node's clocks list is malformed",
             DiscoverErrorKind::MalformedResets => "the watchdog node's resets list is malformed",
             DiscoverErrorKind::TooManySteps => {
@@ -517,7 +531,7 @@ impl core::error::Error for DiscoverError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match &self.cause {
             Cause::Tree(error) => Some(error),
-            Cause::NoRegisterWindow => None,
+            Cause::NoRegisterWindow | Cause::MultipleRegisterRegions => None,
             Cause::Clocks(error) | Cause::Resets(error) => Some(error),
             Cause::TooManySteps | Cause::UnsupportedSpecifier => None,
         }
@@ -555,13 +569,13 @@ fn list_cause(
 ///
 /// - `Ok(Some(found))`: an enabled node, with its window and its clocks and resets.
 /// - `Ok(None)`: no enabled watchdog node exists.
-/// - `Err(error)`: an enabled node exists and cannot be used. The search stops at it, so a broken
-///   description is never hidden behind a later node.
+/// - `Err(error)`: an enabled node cannot be used. The search stops, so no later node hides it.
 ///
 /// # Errors
 /// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, or the tree does not resolve
 ///   the node's window or a clock or reset provider's pointer handle.
-/// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node has no `reg`.
+/// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node's `reg` is absent or yields no region.
+/// - [`DiscoverErrorKind::MultipleRegisterRegions`] when the node's `reg` yields a second region.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
 /// - [`DiscoverErrorKind::TooManySteps`] when the node names more than four SYS-domain steps.
@@ -596,12 +610,23 @@ pub fn discover(
             if !status_is_okay(node.property(b"status")) {
                 continue;
             }
-            let Some(region) = node.register_regions().next() else {
+            let mut regions = node.register_regions();
+            let Some(region) = regions.next() else {
                 return Err(DiscoverError {
                     cause: Cause::NoRegisterWindow,
                 });
             };
             let region = region.map_err(unreadable)?;
+            if let Some(later) = regions.next() {
+                // A malformed later pair is the tree's refusal; a whole second region means the
+                // node describes more than the one register window the hardware has.
+                return Err(match later {
+                    Ok(_) => DiscoverError {
+                        cause: Cause::MultipleRegisterRegions,
+                    },
+                    Err(error) => unreadable(error),
+                });
+            }
             // The window is written to, so its base is the physical address after every `ranges`
             // above the node, and a node no `ranges` places is refused, not armed at its bus
             // address.
