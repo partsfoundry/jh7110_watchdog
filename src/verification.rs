@@ -36,7 +36,7 @@ fn the_longest_reset_can_always_be_armed() {
 /// Falsification: replayable `falsifications/verification.a_measured_rate_never_overflows.patch`
 /// **A measurement never overflows, and a counter that did not fall measures zero.** For every
 /// pair of readings, every elapsed time and every timer rate, `measured_hertz` answers without
-/// overflow; a counter that stood still or reloaded answers zero.
+/// overflow; a second reading at or above the first answers zero.
 #[kani::proof]
 fn a_measured_rate_never_overflows() {
     let before: u32 = kani::any();

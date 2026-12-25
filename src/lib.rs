@@ -385,8 +385,10 @@ pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
 }
 
 /// **The counter's rate as measured**: it fell from `before` to `after` while a timer the caller
-/// trusts advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
-/// reloaded), measures zero. A rate past `u64::MAX` answers `u64::MAX`.
+/// trusts advanced `elapsed` ticks of `timer_hertz`, rounded down. It is zero when `elapsed` is
+/// zero or `after >= before`: a counter that stood still or moved up. A counter that reloaded and
+/// then fell below `before` is not detected, and its rate is wrong. A rate past `u64::MAX` answers
+/// `u64::MAX`.
 ///
 /// # Examples
 ///
