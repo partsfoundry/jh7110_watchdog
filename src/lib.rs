@@ -7,8 +7,8 @@
 //! The block resembles Arm's `PrimeCell` watchdog module, part `SP805`, whose technical reference
 //! manual is Arm document `DDI 0270`: its registers follow that part's layout, though it is not
 //! shown to be that part. It counts down twice before it resets, so [`load_for`] halves the time
-//! asked for. Writes are refused until [`UNLOCK_KEY`] is in [`LOCK`], so each sequence unlocks
-//! first and locks last. Sources: NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c`
+//! asked for. Writes are refused until [`UNLOCK_KEY`] is in [`LOCK_REGISTER`], so each sequence
+//! unlocks first and locks last. Sources: NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c`
 //! (revision 1.2, commit `e1ebb1113568`) for the offsets, the control bits and the three
 //! sequences; Arm's `DDI 0270` for what each `SP805` register does; NetBSD's
 //! `sys/arch/riscv/starfive/jh7110_clkc.c` (revision 1.8, commit `f8eb5459e242`) for the core
@@ -22,7 +22,7 @@
 //! # Examples
 //!
 //! ```
-//! use jh7110_watchdog::{Access, CORE_CLOCK_HERTZ, RELOAD_COUNT, arm_sequence, load_for};
+//! use jh7110_watchdog::{Access, CORE_CLOCK_HERTZ, RELOAD_COUNT_REGISTER, arm_sequence, load_for};
 //!
 //! let load = load_for(60, CORE_CLOCK_HERTZ)?;
 //! let mut window = [0_u32; 0x1000 / 4];
@@ -33,7 +33,7 @@
 //!         Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
 //!     }
 //! }
-//! assert_eq!(window[RELOAD_COUNT as usize / 4], load);
+//! assert_eq!(window[RELOAD_COUNT_REGISTER as usize / 4], load);
 //! # Ok::<(), jh7110_watchdog::LoadError>(())
 //! ```
 
@@ -45,7 +45,7 @@
 //! - The core clock's rate is the clock driver's, not the tree's; [`rate_agrees`] checks it.
 //! - [`pet_sequence`] has run on that board only with the count near full (2026-12-03): clearing
 //!   a pending first expiry is unseen. It relies on `SP805`'s
-//!   reload when [`INTERRUPT_CLEAR`] is written, as NetBSD's `jh7110_wdt_tickle` does.
+//!   reload when [`INTERRUPT_CLEAR_REGISTER`] is written, as NetBSD's `jh7110_wdt_tickle` does.
 
 // Runs the README's example as a doctest, so a stranger's first copy of it compiles.
 #[cfg(doctest)]
@@ -58,52 +58,56 @@ use jh7110_clock_and_reset::{
 
 /// `WDOGLOAD`: the count the timer starts from, and reloads from at each zero.
 ///
-/// Name: ratified 2026-12-16 (UTC).
+/// Name: ratified 2026-12-25 (UTC).
 #[doc(alias = "WDOGLOAD")]
-pub const RELOAD_COUNT: u32 = 0x000;
+pub const RELOAD_COUNT_REGISTER: u32 = 0x000;
 /// `WDOGVALUE`: the count now. Read only.
 ///
-/// Name: ratified 2026-12-16 (UTC).
+/// Name: ratified 2026-12-25 (UTC).
 #[doc(alias = "WDOGVALUE")]
-pub const REMAINING_COUNT: u32 = 0x004;
+pub const REMAINING_COUNT_REGISTER: u32 = 0x004;
 /// `WDOGCONTROL`: [`CONTROL_ENABLE`] and [`CONTROL_RESET_ENABLE`].
 ///
-/// Name: ratified 2026-12-16 (UTC).
-pub const CONTROL: u32 = 0x008;
-/// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`RELOAD_COUNT`].
+/// Name: ratified 2026-12-25 (UTC).
+#[doc(alias = "WDOGCONTROL")]
+pub const CONTROL_REGISTER: u32 = 0x008;
+/// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from
+/// [`RELOAD_COUNT_REGISTER`].
 ///
-/// Name: ratified 2026-12-16 (UTC).
-pub const INTERRUPT_CLEAR: u32 = 0x00c;
+/// Name: ratified 2026-12-25 (UTC).
+#[doc(alias = "WDOGINTCLR")]
+pub const INTERRUPT_CLEAR_REGISTER: u32 = 0x00c;
 /// `WDOGMIS`: nonzero while the first expiry's interrupt is raised, so the next zero resets. Arm's
 /// `SP805` manual calls offset `0x014` `WDOGMIS`, the masked interrupt status, and NetBSD's
 /// `jh7110_wdt.c` calls it `JH7110_WDT_MIS`.
 ///
-/// Name: ratified 2026-12-16 (UTC).
+/// Name: ratified 2026-12-25 (UTC).
 #[doc(alias = "interrupt status")]
 #[doc(alias = "masked interrupt status")]
 #[doc(alias = "WDOGMIS")]
-pub const MASKED_INTERRUPT_STATUS: u32 = 0x014;
+pub const MASKED_INTERRUPT_STATUS_REGISTER: u32 = 0x014;
 /// `WDOGLOCK`: [`UNLOCK_KEY`] opens every other register to writes; anything else closes them.
 ///
-/// Name: ratified 2026-12-16 (UTC).
-pub const LOCK: u32 = 0xc00;
+/// Name: ratified 2026-12-25 (UTC).
+#[doc(alias = "WDOGLOCK")]
+pub const LOCK_REGISTER: u32 = 0xc00;
 /// The unlock key of the `SP805` layout (Arm `DDI 0270`), which this block shares.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const UNLOCK_KEY: u32 = 0x1acc_e551;
-/// Bit 0 of [`CONTROL`]: the counter runs and its interrupt is live. `SP805`'s `INTEN`, NetBSD's
-/// `JH7110_WDT_CONTROL_INTEN`.
+/// Bit 0 of [`CONTROL_REGISTER`]: the counter runs and its interrupt is live. `SP805`'s `INTEN`,
+/// NetBSD's `JH7110_WDT_CONTROL_INTEN`.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL_ENABLE: u32 = 0b01;
-/// Bit 1 of [`CONTROL`]: the second expiry asserts reset. `SP805`'s `RESEN`, NetBSD's
+/// Bit 1 of [`CONTROL_REGISTER`]: the second expiry asserts reset. `SP805`'s `RESEN`, NetBSD's
 /// `JH7110_WDT_CONTROL_RESEN`.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL_RESET_ENABLE: u32 = 1 << 1;
 
-/// The part of the 64 KiB window the driver touches: every register above, [`LOCK`] last, is in
-/// the first page.
+/// The part of the 64 KiB window the driver touches: every register above, [`LOCK_REGISTER`] last, is
+/// in the first page.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const WINDOW_USED_BYTES: u64 = 0x1000;
@@ -175,15 +179,15 @@ pub enum Access {
 }
 
 const UNLOCK: Access = Access::Write {
-    offset: LOCK,
+    offset: LOCK_REGISTER,
     value: UNLOCK_KEY,
 };
 const RELOCK: Access = Access::Write {
-    offset: LOCK,
+    offset: LOCK_REGISTER,
     value: !UNLOCK_KEY,
 };
 const CLEAR_INTERRUPT: Access = Access::Write {
-    offset: INTERRUPT_CLEAR,
+    offset: INTERRUPT_CLEAR_REGISTER,
     value: 1,
 };
 
@@ -195,11 +199,12 @@ const CLEAR_INTERRUPT: Access = Access::Write {
 /// # Examples
 ///
 /// ```
-/// use jh7110_watchdog::{Access, LOCK, RELOAD_COUNT, UNLOCK_KEY, arm_sequence};
+/// use jh7110_watchdog::{Access, LOCK_REGISTER, RELOAD_COUNT_REGISTER, UNLOCK_KEY, arm_sequence};
 ///
 /// let sequence = arm_sequence(720_000_000);
-/// assert_eq!(sequence[0], Access::Write { offset: LOCK, value: UNLOCK_KEY });
-/// assert!(sequence.contains(&Access::Write { offset: RELOAD_COUNT, value: 720_000_000 }));
+/// assert_eq!(sequence[0], Access::Write { offset: LOCK_REGISTER, value: UNLOCK_KEY });
+/// let count = Access::Write { offset: RELOAD_COUNT_REGISTER, value: 720_000_000 };
+/// assert!(sequence.contains(&count));
 /// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -208,20 +213,20 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
     [
         UNLOCK,
         Access::Clear {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_ENABLE,
         },
         Access::Set {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_RESET_ENABLE,
         },
         CLEAR_INTERRUPT,
         Access::Write {
-            offset: RELOAD_COUNT,
+            offset: RELOAD_COUNT_REGISTER,
             value: load,
         },
         Access::Set {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_ENABLE,
         },
         RELOCK,
@@ -229,17 +234,20 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 }
 
 /// **Pet it**, NetBSD's `jh7110_wdt_tickle`: clear the interrupt. `SP805` reloads the counter from
-/// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing
-/// else is written.
+/// [`RELOAD_COUNT_REGISTER`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so
+/// nothing else is written.
 ///
 /// # Examples
 ///
 /// ```
-/// use jh7110_watchdog::{Access, INTERRUPT_CLEAR, RELOAD_COUNT, pet_sequence};
+/// use jh7110_watchdog::{Access, INTERRUPT_CLEAR_REGISTER, RELOAD_COUNT_REGISTER, pet_sequence};
 ///
 /// let sequence = pet_sequence();
-/// assert!(sequence.contains(&Access::Write { offset: INTERRUPT_CLEAR, value: 1 }));
-/// assert!(!sequence.iter().any(|a| matches!(a, Access::Write { offset: RELOAD_COUNT, .. })));
+/// assert!(sequence.contains(&Access::Write { offset: INTERRUPT_CLEAR_REGISTER, value: 1 }));
+/// assert!(!sequence.iter().any(|a| matches!(
+///     a,
+///     Access::Write { offset: RELOAD_COUNT_REGISTER, .. }
+/// )));
 /// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -253,9 +261,9 @@ pub const fn pet_sequence() -> [Access; 3] {
 /// # Examples
 ///
 /// ```
-/// use jh7110_watchdog::{Access, CONTROL, CONTROL_ENABLE, disarm_sequence};
+/// use jh7110_watchdog::{Access, CONTROL_REGISTER, CONTROL_ENABLE, disarm_sequence};
 ///
-/// let stop = Access::Clear { offset: CONTROL, mask: CONTROL_ENABLE };
+/// let stop = Access::Clear { offset: CONTROL_REGISTER, mask: CONTROL_ENABLE };
 /// assert!(disarm_sequence().contains(&stop));
 /// ```
 ///
@@ -265,7 +273,7 @@ pub const fn disarm_sequence() -> [Access; 3] {
     [
         UNLOCK,
         Access::Clear {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_ENABLE,
         },
         RELOCK,
@@ -520,7 +528,7 @@ pub struct Discovered {
 
 impl Discovered {
     /// Physical base of the watchdog's window, from the one region of the node's `reg` whose size
-    /// is not zero. [`discover`] refuses a node whose `reg` yields a second region.
+    /// is not zero. [`discover`] refuses a node whose `reg` gives a second register window.
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
@@ -573,8 +581,8 @@ enum Cause {
     Tree(device_tree_blob::Error),
     /// An enabled node's `reg` is absent or yields no region.
     NoRegisterWindow,
-    /// An enabled node's `reg` yields more than one region.
-    MultipleRegisterRegions,
+    /// An enabled node's `reg` gives a second register window.
+    DuplicateRegisterWindow,
     /// The node's `clocks` are not whole specifiers.
     Clocks(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
     /// The node's `resets` are not whole specifiers.
@@ -614,23 +622,19 @@ pub enum DiscoverErrorKind {
     /// The node named more SYS-domain clock and reset steps than [`ClocksAndResets`] holds. There
     /// is no source.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
-    /// 1332's D2 option A; the crate's names review settles it.
+    /// Name: ratified 2026-12-25 (UTC).
     TooManySteps,
     /// The node named a clock or reset specifier that is not a SYS-domain step. There is no
     /// source.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
-    /// 1332's D2 option A; the crate's names review settles it.
+    /// Name: ratified 2026-12-25 (UTC).
     UnsupportedSpecifier,
-    /// An enabled node's `reg` yields a second region. The hardware has one register window, so
-    /// the node is refused rather than mapped at its first region. There is no source.
+    /// An enabled node's `reg` gives a second register window, usually at another address. The
+    /// hardware has one, so the node is refused rather than mapped at its first window. There is
+    /// no source.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/35-refuse-second-region; considered
-    /// `SecondRegisterRegion`, which the ordinal rule refuses, `ExtraRegisterRegion`,
-    /// `TooManyRegisterRegions` and `MultipleRegisterWindows`, after `NoRegisterWindow`. A names
-    /// review ratifies or renames it.
-    MultipleRegisterRegions,
+    /// Name: ratified 2026-12-25 (UTC).
+    DuplicateRegisterWindow,
 }
 
 impl DiscoverError {
@@ -661,7 +665,7 @@ impl DiscoverError {
         match self.cause {
             Cause::Tree(_) => DiscoverErrorKind::UnreadableTree,
             Cause::NoRegisterWindow => DiscoverErrorKind::NoRegisterWindow,
-            Cause::MultipleRegisterRegions => DiscoverErrorKind::MultipleRegisterRegions,
+            Cause::DuplicateRegisterWindow => DiscoverErrorKind::DuplicateRegisterWindow,
             Cause::Clocks(_) => DiscoverErrorKind::MalformedClocks,
             Cause::Resets(_) => DiscoverErrorKind::MalformedResets,
             Cause::TooManySteps => DiscoverErrorKind::TooManySteps,
@@ -677,8 +681,8 @@ impl core::fmt::Display for DiscoverError {
                 "the device tree cannot be read at the watchdog node"
             }
             DiscoverErrorKind::NoRegisterWindow => "the watchdog node has no register window",
-            DiscoverErrorKind::MultipleRegisterRegions => {
-                "the watchdog node has more than one register region"
+            DiscoverErrorKind::DuplicateRegisterWindow => {
+                "the watchdog node has more than one register window"
             }
             DiscoverErrorKind::MalformedClocks => "the watchdog node's clocks list is malformed",
             DiscoverErrorKind::MalformedResets => "the watchdog node's resets list is malformed",
@@ -696,7 +700,7 @@ impl core::error::Error for DiscoverError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match &self.cause {
             Cause::Tree(error) => Some(error),
-            Cause::NoRegisterWindow | Cause::MultipleRegisterRegions => None,
+            Cause::NoRegisterWindow | Cause::DuplicateRegisterWindow => None,
             Cause::Clocks(error) | Cause::Resets(error) => Some(error),
             Cause::TooManySteps | Cause::UnsupportedSpecifier => None,
         }
@@ -740,7 +744,7 @@ fn list_cause(
 /// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, or the tree does not resolve
 ///   the node's window or a clock or reset provider's pointer handle.
 /// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node's `reg` is absent or yields no region.
-/// - [`DiscoverErrorKind::MultipleRegisterRegions`] when the node's `reg` yields a second region.
+/// - [`DiscoverErrorKind::DuplicateRegisterWindow`] when the node's `reg` gives a second register window.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
 /// - [`DiscoverErrorKind::TooManySteps`] when the node names more than four SYS-domain steps.
@@ -787,7 +791,7 @@ pub fn discover(
                 // node describes more than the one register window the hardware has.
                 return Err(match later {
                     Ok(_) => DiscoverError {
-                        cause: Cause::MultipleRegisterRegions,
+                        cause: Cause::DuplicateRegisterWindow,
                     },
                     Err(error) => unreadable(error),
                 });
