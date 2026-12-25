@@ -20,4 +20,4 @@ What a run is:
 
 Last run: 2026-12-25
 
-Result of that run: the stranger built the crate, passed its 37 unit tests and 14 doctests, cross-built the three bare-metal targets, proved all six Kani harnesses and ran all six falsification patches, and found 14 documentation defects; the report is [docs/stranger-test-runs/2026-12-25.md](stranger-test-runs/2026-12-25.md), with two passages reworded so the `standalone` gate passes.
+Result of that run: the stranger built the crate, passed its 37 unit tests and 14 doctests, cross-built the three bare-metal targets, proved all six Kani harnesses and ran all six falsification patches, and found 14 documentation defects; the report is [docs/stranger-test-runs/2026-12-25.md](stranger-test-runs/2026-12-25.md), with three passages reworded so the `standalone` gate passes. The findings are lines on #43.
