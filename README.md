@@ -105,6 +105,8 @@ unsafe fn arm(blob: &[u8], map: impl Fn(u64) -> *mut u32) {
     bring_up(&SYSTEM, found.clocks_and_resets().plan(), &mut system, 1000)
         .expect("the watchdog's clocks came up");
     let mut watchdog = Window(map(found.base_physical_address()));
+    // To check the counter's rate first, as described below, arm with `u32::MAX` here and
+    // measure.
     let load = load_for(60, CORE_CLOCK_HERTZ).expect("60 seconds fits the register");
     for access in arm_sequence(load) {
         match access {

@@ -31,6 +31,9 @@ python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml --check
 python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml
 ```
 
+The helper needs a Linux host; elsewhere, run it in the container that the `Dockerfile` in that
+repository builds.
+
 The shared workflows also run prose, naming and link checks; a red job names the helper and the
 fix.
 
@@ -49,8 +52,8 @@ and does not need to say which.
 - The crate stays `no_std`-friendly, dual licensed `MIT OR Apache-2.0`, and free of vocabulary
   from any other tree (the `standalone` job reads for it).
 - A proof harness carries a falsification patch under `falsifications/`, or a reason of at least
-  200 characters that it cannot. Each harness's doc comment names its patch on a
-  `Falsification: replayable` line.
+  200 characters that it cannot. The harness's doc comment names the patch on a
+  `Falsification: replayable` line, or gives the reason on a `Falsification: unfalsifiable` line.
 - A dependency new to the graph holds the pull request until a maintainer approves it, and so does a
   breaking change against the last release. The hold check stays red until the maintainer clears
   the hold.
@@ -86,4 +89,5 @@ python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml \
 `--record` writes the `Region:` line, repairs the hunk line numbers, confirms the patch applies,
 and replays the harness to confirm it fails. With the patch already stored at the path its
 harness names, omit `--weakening`. To write a record that names a list of patches, add `--write
-<path>`. To start a new patch, first name its path on the harness's `Falsification:` line.
+<path>`. To start a new patch, first name its path on the harness's `Falsification:` line. Then
+write above its `Region:` line what the defect is and which check it should fail.
