@@ -31,8 +31,9 @@ python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml --check
 python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml
 ```
 
-The helper needs a Linux host; elsewhere, run it in the container that the `Dockerfile` in that
-repository builds.
+The helper needs a Linux host. The container that the `Dockerfile` in that repository builds can
+run `--check`, but it has no Rust toolchain or Kani: install both in it before a replay or a
+recording. Mount the folder that holds both checkouts.
 
 The shared workflows also run prose, naming and link checks; a red job names the helper and the
 fix.
