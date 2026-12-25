@@ -4,6 +4,36 @@ Issues first: the bug report and feature request forms are the front door, and b
 off so a report lands in a shape somebody can act on. Changes go through pull requests; the
 shared workflows are the gate, and a red job names its own fix.
 
+## Running the gates locally
+
+Run these commands from the top directory of a checkout, with the toolchain and three bare-metal
+targets from the README, `cargo-deny` and Kani installed:
+
+```sh
+cargo fmt --all -- --check
+cargo fmt --all --manifest-path fuzz/Cargo.toml -- --check
+cargo clippy --all-targets -- -D warnings
+for target in aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none; do
+    cargo clippy --target "$target" --lib --bins -- -D warnings
+done
+cargo test
+cargo deny --config deny.toml --all-features check advisories bans licenses sources
+cargo kani
+```
+
+The shared helper `helpers/falsify.py` in
+[partsfoundry/crate-workflows](https://github.com/partsfoundry/crate-workflows) checks and replays
+every falsification patch. Clone that repository beside the crate and run these from the crate's
+top directory:
+
+```sh
+python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml --check
+python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml
+```
+
+The shared workflows also run prose, naming and link checks; a red job names the helper and the
+fix.
+
 ## Disclosure
 
 This project's code is written by AI agents working in parallel, with one human reviewing the
@@ -18,8 +48,9 @@ and does not need to say which.
 
 - The crate stays `no_std`-friendly, dual licensed `MIT OR Apache-2.0`, and free of vocabulary
   from any other tree (the `standalone` job reads for it).
-- A proof harness carries a falsification patch, or a reason of at least 200 characters that it
-  cannot.
+- A proof harness carries a falsification patch under `falsifications/`, or a reason of at least
+  200 characters that it cannot. Each harness's doc comment names its patch on a
+  `Falsification: replayable` line.
 - A dependency new to the graph holds the pull request until a maintainer approves it, and so does a
   breaking change against the last release. The hold check stays red until the maintainer clears
   the hold.
@@ -32,3 +63,27 @@ and does not need to say which.
   there holds the pull request like the rest. Its license, `(MIT OR Apache-2.0) AND` the
   National Center for Supercomputing Applications (NCSA) license, needs no `deny.toml` exception
   while `fuzz/` is a workspace of its own, because the supply-chain job reads the crate's manifest only.
+
+## Recording a falsification patch
+
+A patch is recorded rather than typed. Its prose header holds one
+`Region: <hunk> <path> <item> sha256:<digest>` line for each hunk. `<path>` is the crate-relative
+file the hunk changes. `<item>` is the innermost function or other item holding its first removed
+line. It is `-` when the recorder finds none. `<digest>` is the SHA-256 digest of the hunk's
+pre-image: its context and removed lines, in file order, each ending in a newline. The check finds
+that region inside the item. A hunk that moved whole passes, and one whose text changed fails.
+
+To write or refresh a patch, make the weakening in the source, save `git diff` to a file, and
+revert the source with `git apply -R <diff-file>`: the recorder reads the unweakened source. Run it
+from the crate's top directory, with that repository cloned beside it:
+
+```sh
+python3 ../crate-workflows/helpers/falsify.py --manifest-path Cargo.toml \
+    --record verification::a_refused_count_names_its_cause \
+    --weakening <diff-file>
+```
+
+`--record` writes the `Region:` line, repairs the hunk line numbers, confirms the patch applies,
+and replays the harness to confirm it fails. With the patch already stored at the path its
+harness names, omit `--weakening`. To write a record that names a list of patches, add `--write
+<path>`. To start a new patch, first name its path on the harness's `Falsification:` line.
