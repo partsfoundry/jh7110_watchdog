@@ -18,12 +18,12 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RADON).unwrap();
     let found = discover(&tree).unwrap().unwrap();
     assert_eq!(
-        (found.base_physical_address, found.size_bytes),
+        (found.base_physical_address(), found.size_bytes()),
         (0x1307_0000, 0x1_0000)
     );
-    assert_eq!(found.compatible, COMPATIBLE_VENDOR);
+    assert_eq!(found.compatible(), COMPATIBLE_VENDOR);
     assert_eq!(
-        found.clocks_and_resets.plan().steps(),
+        found.clocks_and_resets().plan().steps(),
         &[
             Step::EnableClock(ClockId::new(123)),
             Step::EnableClock(ClockId::new(122)),
@@ -37,10 +37,10 @@ fn radons_vendor_node_gives_the_window_and_all_four_lines_through_clkgen_and_rst
 fn mainlines_node_names_the_same_lines_through_syscrg() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(MAINLINE).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!(found.base_physical_address, 0x1307_0000);
-    assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
+    assert_eq!(found.base_physical_address(), 0x1307_0000);
+    assert_eq!(found.compatible(), COMPATIBLE_MAINLINE);
     assert_eq!(
-        found.clocks_and_resets.plan().steps(),
+        found.clocks_and_resets().plan().steps(),
         &[
             Step::EnableClock(ClockId::new(122)),
             Step::EnableClock(ClockId::new(123)),
@@ -302,6 +302,23 @@ fn a_watchdog_with_no_window_is_refused() {
     assert!(core::error::Error::source(&error).is_none());
 }
 
+/// A node whose one region has no size yields no region, so it is refused as one with no `reg`
+/// is, with no source.
+#[test]
+fn a_watchdog_whose_only_region_is_empty_is_refused() {
+    let mut blob = MAINLINE.to_vec();
+    let value = [0, 0, 0, 0, 0x13, 0x07, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let at = blob
+        .windows(16)
+        .position(|w| w == value)
+        .expect("the fixture has the watchdog's window");
+    blob[at + 8..at + 16].fill(0);
+    let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let error = discover(&tree).unwrap_err();
+    assert_eq!(error.kind(), DiscoverErrorKind::NoRegisterWindow);
+    assert!(core::error::Error::source(&error).is_none());
+}
+
 /// A node whose `reg` yields two register windows is refused, so its first region is never
 /// mapped. The fixture's 16-byte `reg` gives two regions once `soc` counts one cell for each
 /// number.
@@ -332,8 +349,8 @@ fn a_watchdog_with_a_zero_length_later_pair_is_found() {
     let blob = with_later_pair(0x1308_0000, 0);
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let found = discover(&tree).unwrap().expect("an enabled watchdog node");
-    assert_eq!(found.base_physical_address, 0x1307_0000);
-    assert_eq!(found.size_bytes, 0x1_0000);
+    assert_eq!(found.base_physical_address(), 0x1307_0000);
+    assert_eq!(found.size_bytes(), 0x1_0000);
 }
 
 /// The device tree crate's error is reachable through `source()`, and only there.
@@ -425,7 +442,7 @@ fn arming_stops_the_timer_before_loading_and_starts_it_last_with_reset_already_o
     assert!(reset_on < start);
 }
 
-/// The offsets, key and control bits as NetBSD's `jh7110_wdt.c` (revision 1.1) and Arm's `SP805`
+/// The offsets, key and control bits as NetBSD's `jh7110_wdt.c` (revision 1.2) and Arm's `SP805`
 /// manual give them: only a literal here pins them, since every sequence reads the constants.
 #[test]
 fn register_layout_matches_the_driver_and_the_arm_manual() {
@@ -573,8 +590,8 @@ fn a_disabled_watchdog_is_passed_over() {
 fn a_reserved_node_hands_the_search_to_the_next_usable_one() {
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(RESERVED_THEN_OK).unwrap();
     let found = discover(&tree).unwrap().unwrap();
-    assert_eq!(found.base_physical_address, 0x1308_0000);
-    assert_eq!(found.compatible, COMPATIBLE_MAINLINE);
+    assert_eq!(found.base_physical_address(), 0x1308_0000);
+    assert_eq!(found.compatible(), COMPATIBLE_MAINLINE);
 }
 
 /// The value is a string with its terminating zero, so a value without it, an empty one and one
@@ -595,4 +612,16 @@ fn only_absent_okay_and_ok_are_usable() {
     ] {
         assert!(!status_is_okay(Some(refused)), "{refused:?}");
     }
+}
+
+/// A caller keys a table by a refusal or keeps one after returning it.
+#[test]
+fn the_value_types_are_copy_and_hash() {
+    fn is_a_copyable_key<T: Copy + Eq + core::hash::Hash>() {}
+    is_a_copyable_key::<Access>();
+    is_a_copyable_key::<LoadError>();
+    is_a_copyable_key::<ClocksAndResets>();
+    is_a_copyable_key::<Discovered>();
+    is_a_copyable_key::<DiscoverError>();
+    is_a_copyable_key::<DiscoverErrorKind>();
 }

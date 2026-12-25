@@ -9,7 +9,7 @@
 //! shown to be that part. It counts down twice before it resets, so [`load_for`] halves the time
 //! asked for. Writes are refused until [`UNLOCK_KEY`] is in [`LOCK`], so each sequence unlocks
 //! first and locks last. Sources: NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c`
-//! (revision 1.1, commit `b5c3b752fddf`) for the offsets, the control bits and the three
+//! (revision 1.2, commit `e1ebb1113568`) for the offsets, the control bits and the three
 //! sequences; Arm's `DDI 0270` for what each `SP805` register does; NetBSD's
 //! `sys/arch/riscv/starfive/jh7110_clkc.c` (revision 1.8, commit `f8eb5459e242`) for the core
 //! clock's parent and the clock numbers; the JH7110 technical reference manual (`StarFive`
@@ -18,6 +18,24 @@
 //! block.
 //!
 //! Name: ratified 2026-12-16 (UTC).
+
+//! # Examples
+//!
+//! ```
+//! use jh7110_watchdog::{Access, CORE_CLOCK_HERTZ, RELOAD_COUNT, arm_sequence, load_for};
+//!
+//! let load = load_for(60, CORE_CLOCK_HERTZ)?;
+//! let mut window = [0_u32; 0x1000 / 4];
+//! for access in arm_sequence(load) {
+//!     match access {
+//!         Access::Write { offset, value } => window[offset as usize / 4] = value,
+//!         Access::Set { offset, mask } => window[offset as usize / 4] |= mask,
+//!         Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
+//!     }
+//! }
+//! assert_eq!(window[RELOAD_COUNT as usize / 4], load);
+//! # Ok::<(), jh7110_watchdog::LoadError>(())
+//! ```
 
 //! # BUGS
 //!
@@ -42,20 +60,20 @@ use jh7110_clock_and_reset::{
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "WDOGLOAD")]
-pub const RELOAD_COUNT: usize = 0x000;
+pub const RELOAD_COUNT: u32 = 0x000;
 /// `WDOGVALUE`: the count now. Read only.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "WDOGVALUE")]
-pub const REMAINING_COUNT: usize = 0x004;
+pub const REMAINING_COUNT: u32 = 0x004;
 /// `WDOGCONTROL`: [`CONTROL_ENABLE`] and [`CONTROL_RESET_ENABLE`].
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const CONTROL: usize = 0x008;
+pub const CONTROL: u32 = 0x008;
 /// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`RELOAD_COUNT`].
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const INTERRUPT_CLEAR: usize = 0x00c;
+pub const INTERRUPT_CLEAR: u32 = 0x00c;
 /// `WDOGMIS`: nonzero while the first expiry's interrupt is raised, so the next zero resets. Arm's
 /// `SP805` manual calls offset `0x014` `WDOGMIS`, the masked interrupt status, and NetBSD's
 /// `jh7110_wdt.c` calls it `JH7110_WDT_MIS`.
@@ -64,11 +82,11 @@ pub const INTERRUPT_CLEAR: usize = 0x00c;
 #[doc(alias = "interrupt status")]
 #[doc(alias = "masked interrupt status")]
 #[doc(alias = "WDOGMIS")]
-pub const MASKED_INTERRUPT_STATUS: usize = 0x014;
+pub const MASKED_INTERRUPT_STATUS: u32 = 0x014;
 /// `WDOGLOCK`: [`UNLOCK_KEY`] opens every other register to writes; anything else closes them.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-pub const LOCK: usize = 0xc00;
+pub const LOCK: u32 = 0xc00;
 /// The unlock key of the `SP805` layout (Arm `DDI 0270`), which this block shares.
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -113,7 +131,7 @@ pub const COMPATIBLE_VENDOR: &[u8] = b"starfive,dskit-wdt";
 /// One register access in a sequence the caller walks in order.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Access {
     /// Store `value` at `offset`.
     ///
@@ -122,7 +140,7 @@ pub enum Access {
         /// Byte offset in the window.
         ///
         /// Name: ratified 2026-12-16 (UTC).
-        offset: usize,
+        offset: u32,
         /// The word stored.
         ///
         /// Name: ratified 2026-12-16 (UTC).
@@ -135,7 +153,7 @@ pub enum Access {
         /// Byte offset in the window.
         ///
         /// Name: ratified 2026-12-16 (UTC).
-        offset: usize,
+        offset: u32,
         /// The bits set.
         ///
         /// Name: ratified 2026-12-16 (UTC).
@@ -148,7 +166,7 @@ pub enum Access {
         /// Byte offset in the window.
         ///
         /// Name: ratified 2026-12-16 (UTC).
-        offset: usize,
+        offset: u32,
         /// The bits cleared.
         ///
         /// Name: ratified 2026-12-16 (UTC).
@@ -173,6 +191,16 @@ const CLEAR_INTERRUPT: Access = Access::Write {
 /// firmware left running cannot expire mid-sequence, enable the reset, clear a stale interrupt
 /// (which would otherwise make the next zero the resetting one), load the count, and only then
 /// start it.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{Access, LOCK, RELOAD_COUNT, UNLOCK_KEY, arm_sequence};
+///
+/// let sequence = arm_sequence(720_000_000);
+/// assert_eq!(sequence[0], Access::Write { offset: LOCK, value: UNLOCK_KEY });
+/// assert!(sequence.contains(&Access::Write { offset: RELOAD_COUNT, value: 720_000_000 }));
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -204,6 +232,16 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 /// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing
 /// else is written.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{Access, INTERRUPT_CLEAR, RELOAD_COUNT, pet_sequence};
+///
+/// let sequence = pet_sequence();
+/// assert!(sequence.contains(&Access::Write { offset: INTERRUPT_CLEAR, value: 1 }));
+/// assert!(!sequence.iter().any(|a| matches!(a, Access::Write { offset: RELOAD_COUNT, .. })));
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn pet_sequence() -> [Access; 3] {
@@ -211,6 +249,15 @@ pub const fn pet_sequence() -> [Access; 3] {
 }
 
 /// **Stop it**, NetBSD's `jh7110_wdt_stop`: the counter halts and neither expiry can happen.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{Access, CONTROL, CONTROL_ENABLE, disarm_sequence};
+///
+/// let stop = Access::Clear { offset: CONTROL, mask: CONTROL_ENABLE };
+/// assert!(disarm_sequence().contains(&stop));
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -228,7 +275,7 @@ pub const fn disarm_sequence() -> [Access; 3] {
 /// **Why [`load_for`] gives no count.**
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum LoadError {
     /// The time asked for is under two ticks at the rate, so half its ticks is zero, and a zero
@@ -265,6 +312,16 @@ impl core::error::Error for LoadError {}
 /// - [`LoadError::TooLarge`] when the count does not fit the 32-bit load register, or the ticks
 ///   overflow 64 bits.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, LoadError, load_for};
+///
+/// assert_eq!(load_for(60, CORE_CLOCK_HERTZ)?, 720_000_000);
+/// assert_eq!(load_for(0, CORE_CLOCK_HERTZ), Err(LoadError::Zero));
+/// # Ok::<(), LoadError>(())
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadError> {
     let Some(ticks) = reset_after_seconds.checked_mul(hertz) else {
@@ -283,6 +340,14 @@ pub const fn load_for(reset_after_seconds: u64, hertz: u64) -> Result<u32, LoadE
 /// The time from a pet to the reset for `load` at `hertz`, in tenths of a second, rounded down.
 /// Zero when `hertz` is zero.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, reset_after_tenths};
+///
+/// assert_eq!(reset_after_tenths(720_000_000, CORE_CLOCK_HERTZ), 600);
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
@@ -293,6 +358,14 @@ pub const fn reset_after_tenths(load: u32, hertz: u64) -> u64 {
 }
 
 /// The longest reset this block can arm at `hertz`, in whole seconds.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, maximum_reset_after_seconds};
+///
+/// assert_eq!(maximum_reset_after_seconds(CORE_CLOCK_HERTZ), 357);
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -306,6 +379,15 @@ pub const fn maximum_reset_after_seconds(hertz: u64) -> u64 {
 /// **The counter's rate as measured**: it fell from `before` to `after` while a timer the caller
 /// trusts advanced `elapsed` ticks of `timer_hertz`. A counter that did not move, or moved up (it
 /// reloaded), measures zero. A rate past `u64::MAX` answers `u64::MAX`.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::measured_hertz;
+///
+/// // 400,000 ticks are 100 milliseconds of a 4 megahertz timer.
+/// assert_eq!(measured_hertz(720_000_000, 717_600_000, 400_000, 4_000_000), 24_000_000);
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
@@ -325,11 +407,21 @@ pub const fn measured_hertz(before: u32, after: u32, elapsed: u64, timer_hertz: 
 /// enough for a measurement over a fraction of a second, narrow enough that a counter on the wrong
 /// clock (a divided bus clock, or a halted one) is refused rather than armed at the wrong time.
 ///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{CORE_CLOCK_HERTZ, rate_agrees};
+///
+/// assert!(rate_agrees(23_500_000, CORE_CLOCK_HERTZ));
+/// assert!(!rate_agrees(12_000_000, CORE_CLOCK_HERTZ));
+/// ```
+///
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
-pub const fn rate_agrees(measured: u64, expected: u64) -> bool {
-    let slack = expected / 20;
-    measured >= expected - slack && measured <= expected.saturating_add(slack)
+pub const fn rate_agrees(measured_hertz: u64, expected_hertz: u64) -> bool {
+    let slack_hertz = expected_hertz / 20;
+    measured_hertz >= expected_hertz - slack_hertz
+        && measured_hertz <= expected_hertz.saturating_add(slack_hertz)
 }
 
 /// The steps [`ClocksAndResets`] holds: the published trees name two clocks and two resets.
@@ -341,7 +433,7 @@ const MAXIMUM_STEPS: usize = 4;
 /// specifier outside the SYS domain, rather than answer a plan with steps dropped.
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ClocksAndResets {
     steps: [Step<System>; MAXIMUM_STEPS],
@@ -350,6 +442,21 @@ pub struct ClocksAndResets {
 
 impl ClocksAndResets {
     /// The steps to walk, clocks before resets.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jh7110_clock_and_reset::Step;
+    /// use jh7110_watchdog::discover;
+    ///
+    /// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
+    /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
+    /// let found = discover(&tree).expect("a usable node").expect("a watchdog node");
+    /// let plan = found.clocks_and_resets().plan();
+    /// assert_eq!(plan.steps().len(), 4);
+    /// assert!(matches!(plan.steps()[0], Step::EnableClock(_)));
+    /// ```
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
@@ -381,30 +488,69 @@ impl ClocksAndResets {
     }
 }
 
-/// What [`discover`] found. Only [`discover`] builds one, so it is `#[non_exhaustive]`: a later
-/// field breaks no caller.
+/// What [`discover`] found. Only [`discover`] builds one, and its fields are read through
+/// accessors, so a later field breaks no caller.
+///
+/// # Examples
+///
+/// ```
+/// use jh7110_watchdog::{COMPATIBLE_MAINLINE, discover};
+///
+/// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
+/// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
+/// let found = discover(&tree).expect("a usable node").expect("a watchdog node");
+/// assert_eq!(found.base_physical_address(), 0x1307_0000);
+/// assert_eq!(found.size_bytes(), 0x1_0000);
+/// assert_eq!(found.compatible(), COMPATIBLE_MAINLINE);
+/// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Discovered {
+    /// Physical base of the window.
+    base_physical_address: u64,
+    /// The window's size in bytes.
+    size_bytes: u64,
+    /// The binding that matched.
+    compatible: &'static [u8],
+    /// The clocks and resets of the node.
+    clocks_and_resets: ClocksAndResets,
+}
+
+impl Discovered {
     /// Physical base of the watchdog's window, from the one region of the node's `reg` whose size
     /// is not zero. [`discover`] refuses a node whose `reg` yields a second region.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub base_physical_address: u64,
+    #[must_use]
+    pub const fn base_physical_address(&self) -> u64 {
+        self.base_physical_address
+    }
+
     /// The window's size in bytes, as the tree states it.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub size_bytes: u64,
+    #[must_use]
+    pub const fn size_bytes(&self) -> u64 {
+        self.size_bytes
+    }
+
     /// Which binding matched.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub compatible: &'static [u8],
+    #[must_use]
+    pub const fn compatible(&self) -> &'static [u8] {
+        self.compatible
+    }
+
     /// The node's own clocks and resets, as SYS-domain steps, clocks first.
     ///
     /// Name: ratified 2026-12-16 (UTC).
-    pub clocks_and_resets: ClocksAndResets,
+    #[must_use]
+    pub const fn clocks_and_resets(&self) -> &ClocksAndResets {
+        &self.clocks_and_resets
+    }
 }
 
 /// **Why [`discover`] refuses a watchdog node it found.** A node that is there and cannot be used
@@ -413,7 +559,7 @@ pub struct Discovered {
 /// [`source`](core::error::Error::source).
 ///
 /// Name: ratified 2026-12-16 (UTC).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct DiscoverError {
     cause: Cause,
@@ -421,7 +567,7 @@ pub struct DiscoverError {
 
 /// What a [`DiscoverError`] holds. Private, so a dependency's error type is never part of this
 /// crate's interface.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Cause {
     /// The tree could not be read at the node.
     Tree(device_tree_blob::Error),
@@ -489,6 +635,25 @@ pub enum DiscoverErrorKind {
 
 impl DiscoverError {
     /// Which case this is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jh7110_watchdog::{DiscoverErrorKind, discover};
+    ///
+    /// let mut blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"))
+    /// .to_vec();
+    /// let at = blob
+    ///     .windows(23)
+    ///     .position(|w| w == b"starfive,jh7110-syscrg\0")
+    ///     .expect("the fixture names the SYS clock provider");
+    /// // Name the always-on clock provider instead, whose clocks are outside the SYS domain.
+    /// blob[at..at + 23].copy_from_slice(b"starfive,jh7110-aoncrg\0");
+    /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).expect("a well-formed blob");
+    /// let error = discover(&tree).expect_err("the node cannot be used");
+    /// assert_eq!(error.kind(), DiscoverErrorKind::UnsupportedSpecifier);
+    /// ```
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
@@ -588,7 +753,7 @@ fn list_cause(
 ///     "/tests/fixtures/jh7110-watchdog-mainline.dtb"));
 /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob).expect("a well-formed blob");
 /// match discover(&tree) {
-///     Ok(Some(found)) => assert_eq!(found.base_physical_address, 0x1307_0000),
+///     Ok(Some(found)) => assert_eq!(found.base_physical_address(), 0x1307_0000),
 ///     Ok(None) => unreachable!("the tree has a watchdog node"),
 ///     // A watchdog node that cannot be used: report it, rather than run as if none were there.
 ///     Err(error) => match error.kind() {

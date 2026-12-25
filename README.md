@@ -32,13 +32,13 @@ assert_eq!(reset_after_tenths(load, CORE_CLOCK_HERTZ), 600);
 let mut window = [0u32; 0x1000 / 4];
 for access in arm_sequence(load) {
     match access {
-        Access::Write { offset, value } => window[offset / 4] = value,
-        Access::Set { offset, mask } => window[offset / 4] |= mask,
-        Access::Clear { offset, mask } => window[offset / 4] &= !mask,
+        Access::Write { offset, value } => window[offset as usize / 4] = value,
+        Access::Set { offset, mask } => window[offset as usize / 4] |= mask,
+        Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
     }
 }
-assert_eq!(window[jh7110_watchdog::RELOAD_COUNT / 4], load);
-assert_eq!(window[jh7110_watchdog::CONTROL / 4], 0b11);
+assert_eq!(window[jh7110_watchdog::RELOAD_COUNT as usize / 4], load);
+assert_eq!(window[jh7110_watchdog::CONTROL as usize / 4], 0b11);
 ```
 
 `discover` reads a flattened device tree with `device_tree_blob` and answers the window's physical
@@ -152,8 +152,9 @@ harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 crates.io holds 0.1.0, which carries the older names `LOAD`, `VALUE`, `WDOGMIS`, `WINDOW_USED`
 and `Discovered::base`, and the fields `ClocksAndResets::skipped` and
-`ClocksAndResets::truncated`, which 0.2.0 removes. Until 0.2.0 publishes, depend on the
-pre-release tag from git:
+`ClocksAndResets::truncated`, which 0.2.0 removes. Its offsets are `usize` where 0.2.0 has `u32`,
+and its `Discovered` has public fields where 0.2.0 has accessors. Until 0.2.0 publishes, depend on
+the pre-release tag from git:
 
 ```toml
 [dependencies]
@@ -189,9 +190,20 @@ first build needs network access.
 
 ## How it differs from what a stranger would reach for
 
-No crate peer exists. The watchdog is one block of the StarFive JH7110, and the parts of it this
-crate holds, the count a duration becomes and the query that finds the block in a device tree, have
-no counterpart on crates.io. What a reader reaches for instead is a kernel.
+`arm-sp805` 0.3.0 drives Arm's `SP805`, the part whose register layout this block follows. It is a
+driver: its `Watchdog` owns the mapped registers through a pointer the caller makes with `unsafe`.
+It takes a raw load count, so the caller turns seconds into one, and it does not find the device.
+Its three operations also write different registers:
+
+- To arm, it writes the count, clears the interrupt and writes the whole control word, with the
+  timer still running if firmware started it. `arm_sequence` first clears the enable bit, then sets
+  the reset bit, clears the interrupt, writes the count and sets the enable bit last.
+- To pet, it writes the count and leaves a pending first expiry pending, so the next zero resets.
+  `pet_sequence` clears the interrupt, which also reloads the count, and never writes the count.
+- To disarm, it writes zero to the control word. `disarm_sequence` clears the enable bit alone.
+
+No crate on crates.io turns a duration into this block's count or finds the block in a device tree.
+For those, what a reader reaches for instead is a kernel.
 
 Linux drives the same registers in `drivers/watchdog/starfive-wdt.c`, with the unlock key, the
 control bits and the count inline in code that maps the window. The sources this crate read,
@@ -204,7 +216,7 @@ What this crate adds is those decisions as values a test calls. `arm_sequence`, 
 `discover` answers the window, its clocks and its resets from a flattened device tree. It maps
 nothing, and it keeps no timer of its own.
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/jh7110_watchdog/blob/main/docs/compared-crates.toml)
-records, on 2026-12-22, that no crate is compared here.
+records the version of `arm-sp805` and of `jh7110_wdt.c`, and the day each was read.
 
 ## Minimum Rust version
 
