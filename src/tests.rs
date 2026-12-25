@@ -327,7 +327,7 @@ fn a_watchdog_with_two_windows_is_refused() {
     let blob = with_two_windows();
     let tree = device_tree_blob::DeviceTreeBlob::from_bytes(&blob).unwrap();
     let error = discover(&tree).unwrap_err();
-    assert_eq!(error.kind(), DiscoverErrorKind::MultipleRegisterRegions);
+    assert_eq!(error.kind(), DiscoverErrorKind::DuplicateRegisterWindow);
     assert!(core::error::Error::source(&error).is_none());
 }
 
@@ -387,7 +387,7 @@ fn each_discover_refusal_says_its_own_cause() {
             "the watchdog node's clocks list is malformed",
             "the watchdog node's resets list is malformed",
             "the watchdog node has no register window",
-            "the watchdog node has more than one register region",
+            "the watchdog node has more than one register window",
             "the device tree cannot be read at the watchdog node",
             "the watchdog node names a clock or reset specifier that is not a SYS-domain step",
             "the watchdog node names more SYS-domain steps than are held",

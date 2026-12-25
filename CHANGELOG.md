@@ -18,14 +18,13 @@ sentence beside it.
 - Breaking: `discover` takes the `DeviceTreeBlob` of `device_tree_blob` 0.2.0, and an error's
   `source()` holds that version's `Error`. A caller moves its own `device_tree_blob` requirement to
   0.2.0.
-- `discover` refuses a node whose `reg` yields more than one region, with the new
-  `DiscoverErrorKind::MultipleRegisterRegions` variant. 0.1.0 refused such a node as
+- `discover` refuses a node whose `reg` gives more than one register window, with the new
+  `DiscoverErrorKind::DuplicateRegisterWindow` variant. 0.1.0 refused such a node as
   `UnreadableTree`.
 - Breaking: `discover` refuses a node naming more clock and reset steps of the system (SYS) domain
   than `ClocksAndResets` holds, with `DiscoverErrorKind::TooManySteps`. It also refuses a specifier
   that is not a SYS-domain step, with `DiscoverErrorKind::UnsupportedSpecifier`. `ClocksAndResets`
-  loses its `truncated` and `skipped` fields, because no such node answers `Ok`. Both variant names
-  remain provisional until the crate's names review.
+  loses its `truncated` and `skipped` fields, because no such node answers `Ok`.
 - Breaking: each register offset, and the `offset` of each `Access`, is a `u32`, because the window
   is 64 KiB on every target. A caller that indexes memory converts it.
 - Breaking: `Discovered` has accessors where it had public fields, so a later field breaks no

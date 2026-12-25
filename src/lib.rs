@@ -528,7 +528,7 @@ pub struct Discovered {
 
 impl Discovered {
     /// Physical base of the watchdog's window, from the one region of the node's `reg` whose size
-    /// is not zero. [`discover`] refuses a node whose `reg` yields a second region.
+    /// is not zero. [`discover`] refuses a node whose `reg` gives a second register window.
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
@@ -581,8 +581,8 @@ enum Cause {
     Tree(device_tree_blob::Error),
     /// An enabled node's `reg` is absent or yields no region.
     NoRegisterWindow,
-    /// An enabled node's `reg` yields more than one region.
-    MultipleRegisterRegions,
+    /// An enabled node's `reg` gives a second register window.
+    DuplicateRegisterWindow,
     /// The node's `clocks` are not whole specifiers.
     Clocks(jh7110_clock_and_reset::Error<device_tree_blob::Error>),
     /// The node's `resets` are not whole specifiers.
@@ -622,23 +622,19 @@ pub enum DiscoverErrorKind {
     /// The node named more SYS-domain clock and reset steps than [`ClocksAndResets`] holds. There
     /// is no source.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
-    /// 1332's D2 option A; the crate's names review settles it.
+    /// Name: ratified 2026-12-25 (UTC).
     TooManySteps,
     /// The node named a clock or reset specifier that is not a SYS-domain step. There is no
     /// source.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/38-discover-d2 from release review
-    /// 1332's D2 option A; the crate's names review settles it.
+    /// Name: ratified 2026-12-25 (UTC).
     UnsupportedSpecifier,
-    /// An enabled node's `reg` yields a second region. The hardware has one register window, so
-    /// the node is refused rather than mapped at its first region. There is no source.
+    /// An enabled node's `reg` gives a second register window, usually at another address. The
+    /// hardware has one, so the node is refused rather than mapped at its first window. There is
+    /// no source.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/35-refuse-second-region; considered
-    /// `SecondRegisterRegion`, which the ordinal rule refuses, `ExtraRegisterRegion`,
-    /// `TooManyRegisterRegions` and `MultipleRegisterWindows`, after `NoRegisterWindow`. A names
-    /// review ratifies or renames it.
-    MultipleRegisterRegions,
+    /// Name: ratified 2026-12-25 (UTC).
+    DuplicateRegisterWindow,
 }
 
 impl DiscoverError {
@@ -669,7 +665,7 @@ impl DiscoverError {
         match self.cause {
             Cause::Tree(_) => DiscoverErrorKind::UnreadableTree,
             Cause::NoRegisterWindow => DiscoverErrorKind::NoRegisterWindow,
-            Cause::MultipleRegisterRegions => DiscoverErrorKind::MultipleRegisterRegions,
+            Cause::DuplicateRegisterWindow => DiscoverErrorKind::DuplicateRegisterWindow,
             Cause::Clocks(_) => DiscoverErrorKind::MalformedClocks,
             Cause::Resets(_) => DiscoverErrorKind::MalformedResets,
             Cause::TooManySteps => DiscoverErrorKind::TooManySteps,
@@ -685,8 +681,8 @@ impl core::fmt::Display for DiscoverError {
                 "the device tree cannot be read at the watchdog node"
             }
             DiscoverErrorKind::NoRegisterWindow => "the watchdog node has no register window",
-            DiscoverErrorKind::MultipleRegisterRegions => {
-                "the watchdog node has more than one register region"
+            DiscoverErrorKind::DuplicateRegisterWindow => {
+                "the watchdog node has more than one register window"
             }
             DiscoverErrorKind::MalformedClocks => "the watchdog node's clocks list is malformed",
             DiscoverErrorKind::MalformedResets => "the watchdog node's resets list is malformed",
@@ -704,7 +700,7 @@ impl core::error::Error for DiscoverError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match &self.cause {
             Cause::Tree(error) => Some(error),
-            Cause::NoRegisterWindow | Cause::MultipleRegisterRegions => None,
+            Cause::NoRegisterWindow | Cause::DuplicateRegisterWindow => None,
             Cause::Clocks(error) | Cause::Resets(error) => Some(error),
             Cause::TooManySteps | Cause::UnsupportedSpecifier => None,
         }
@@ -748,7 +744,8 @@ fn list_cause(
 /// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, or the tree does not resolve
 ///   the node's window or a clock or reset provider's pointer handle.
 /// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node's `reg` is absent or yields no region.
-/// - [`DiscoverErrorKind::MultipleRegisterRegions`] when the node's `reg` yields a second region.
+/// - [`DiscoverErrorKind::DuplicateRegisterWindow`] when the node's `reg` gives a second
+///   register window.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
 /// - [`DiscoverErrorKind::TooManySteps`] when the node names more than four SYS-domain steps.
@@ -795,7 +792,7 @@ pub fn discover(
                 // node describes more than the one register window the hardware has.
                 return Err(match later {
                     Ok(_) => DiscoverError {
-                        cause: Cause::MultipleRegisterRegions,
+                        cause: Cause::DuplicateRegisterWindow,
                     },
                     Err(error) => unreadable(error),
                 });
