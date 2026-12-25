@@ -408,11 +408,13 @@ fn every_sequence_unlocks_first_and_locks_last() {
     ] {
         assert_eq!(seq[0], UNLOCK);
         assert_eq!(seq[seq.len() - 1], RELOCK);
-        assert!(
-            !seq[1..seq.len() - 1]
-                .iter()
-                .any(|a| matches!(a, Access::Write { offset: LOCK, .. }))
-        );
+        assert!(!seq[1..seq.len() - 1].iter().any(|a| matches!(
+            a,
+            Access::Write {
+                offset: LOCK_REGISTER,
+                ..
+            }
+        )));
     }
 }
 
@@ -421,20 +423,20 @@ fn arming_stops_the_timer_before_loading_and_starts_it_last_with_reset_already_o
     let seq = arm_sequence(0x1234);
     let at = |want: Access| seq.iter().position(|&a| a == want).unwrap();
     let stop = at(Access::Clear {
-        offset: CONTROL,
+        offset: CONTROL_REGISTER,
         mask: CONTROL_ENABLE,
     });
     let reset_on = at(Access::Set {
-        offset: CONTROL,
+        offset: CONTROL_REGISTER,
         mask: CONTROL_RESET_ENABLE,
     });
     let clear = at(CLEAR_INTERRUPT);
     let load = at(Access::Write {
-        offset: RELOAD_COUNT,
+        offset: RELOAD_COUNT_REGISTER,
         value: 0x1234,
     });
     let start = at(Access::Set {
-        offset: CONTROL,
+        offset: CONTROL_REGISTER,
         mask: CONTROL_ENABLE,
     });
     // A stale interrupt left set would make the very first zero the resetting one.
@@ -448,12 +450,12 @@ fn arming_stops_the_timer_before_loading_and_starts_it_last_with_reset_already_o
 fn register_layout_matches_the_driver_and_the_arm_manual() {
     assert_eq!(
         (
-            RELOAD_COUNT,
-            REMAINING_COUNT,
-            CONTROL,
-            INTERRUPT_CLEAR,
-            MASKED_INTERRUPT_STATUS,
-            LOCK,
+            RELOAD_COUNT_REGISTER,
+            REMAINING_COUNT_REGISTER,
+            CONTROL_REGISTER,
+            INTERRUPT_CLEAR_REGISTER,
+            MASKED_INTERRUPT_STATUS_REGISTER,
+            LOCK_REGISTER,
         ),
         (0x000, 0x004, 0x008, 0x00c, 0x014, 0xc00)
     );
@@ -466,8 +468,8 @@ fn a_pet_clears_the_interrupt_so_a_first_expiry_does_not_carry_into_a_reset() {
     assert_eq!(pet_sequence()[1], CLEAR_INTERRUPT);
 }
 
-/// The clear alone reloads the counter from `RELOAD_COUNT` (`SP805`), so a pet writes nothing else,
-/// and above all not `RELOAD_COUNT`, which `arm_sequence` alone sets.
+/// The clear alone reloads the counter from `RELOAD_COUNT_REGISTER` (`SP805`), so a pet writes nothing
+/// else, and above all not `RELOAD_COUNT_REGISTER`, which `arm_sequence` alone sets.
 #[test]
 fn a_pet_is_the_unlock_the_clear_and_the_relock_and_nothing_else() {
     assert_eq!(pet_sequence(), [UNLOCK, CLEAR_INTERRUPT, RELOCK]);
@@ -521,7 +523,7 @@ fn relocking_writes_something_other_than_the_key() {
     let Access::Write { offset, value } = disarm_sequence()[2] else {
         panic!("the last access is not a store");
     };
-    assert_eq!(offset, LOCK);
+    assert_eq!(offset, LOCK_REGISTER);
     assert_ne!(value, UNLOCK_KEY);
 }
 

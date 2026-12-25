@@ -7,8 +7,8 @@
 //! The block resembles Arm's `PrimeCell` watchdog module, part `SP805`, whose technical reference
 //! manual is Arm document `DDI 0270`: its registers follow that part's layout, though it is not
 //! shown to be that part. It counts down twice before it resets, so [`load_for`] halves the time
-//! asked for. Writes are refused until [`UNLOCK_KEY`] is in [`LOCK`], so each sequence unlocks
-//! first and locks last. Sources: NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c`
+//! asked for. Writes are refused until [`UNLOCK_KEY`] is in [`LOCK_REGISTER`], so each sequence
+//! unlocks first and locks last. Sources: NetBSD's `sys/arch/riscv/starfive/jh7110_wdt.c`
 //! (revision 1.2, commit `e1ebb1113568`) for the offsets, the control bits and the three
 //! sequences; Arm's `DDI 0270` for what each `SP805` register does; NetBSD's
 //! `sys/arch/riscv/starfive/jh7110_clkc.c` (revision 1.8, commit `f8eb5459e242`) for the core
@@ -22,7 +22,7 @@
 //! # Examples
 //!
 //! ```
-//! use jh7110_watchdog::{Access, CORE_CLOCK_HERTZ, RELOAD_COUNT, arm_sequence, load_for};
+//! use jh7110_watchdog::{Access, CORE_CLOCK_HERTZ, RELOAD_COUNT_REGISTER, arm_sequence, load_for};
 //!
 //! let load = load_for(60, CORE_CLOCK_HERTZ)?;
 //! let mut window = [0_u32; 0x1000 / 4];
@@ -33,7 +33,7 @@
 //!         Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
 //!     }
 //! }
-//! assert_eq!(window[RELOAD_COUNT as usize / 4], load);
+//! assert_eq!(window[RELOAD_COUNT_REGISTER as usize / 4], load);
 //! # Ok::<(), jh7110_watchdog::LoadError>(())
 //! ```
 
@@ -45,7 +45,7 @@
 //! - The core clock's rate is the clock driver's, not the tree's; [`rate_agrees`] checks it.
 //! - [`pet_sequence`] has run on that board only with the count near full (2026-12-03): clearing
 //!   a pending first expiry is unseen. It relies on `SP805`'s
-//!   reload when [`INTERRUPT_CLEAR`] is written, as NetBSD's `jh7110_wdt_tickle` does.
+//!   reload when [`INTERRUPT_CLEAR_REGISTER`] is written, as NetBSD's `jh7110_wdt_tickle` does.
 
 // Runs the README's example as a doctest, so a stranger's first copy of it compiles.
 #[cfg(doctest)]
@@ -58,52 +58,56 @@ use jh7110_clock_and_reset::{
 
 /// `WDOGLOAD`: the count the timer starts from, and reloads from at each zero.
 ///
-/// Name: ratified 2026-12-16 (UTC).
+/// Name: ratified 2026-12-25 (UTC).
 #[doc(alias = "WDOGLOAD")]
-pub const RELOAD_COUNT: u32 = 0x000;
+pub const RELOAD_COUNT_REGISTER: u32 = 0x000;
 /// `WDOGVALUE`: the count now. Read only.
 ///
-/// Name: ratified 2026-12-16 (UTC).
+/// Name: ratified 2026-12-25 (UTC).
 #[doc(alias = "WDOGVALUE")]
-pub const REMAINING_COUNT: u32 = 0x004;
+pub const REMAINING_COUNT_REGISTER: u32 = 0x004;
 /// `WDOGCONTROL`: [`CONTROL_ENABLE`] and [`CONTROL_RESET_ENABLE`].
 ///
-/// Name: ratified 2026-12-16 (UTC).
-pub const CONTROL: u32 = 0x008;
-/// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from [`RELOAD_COUNT`].
+/// Name: ratified 2026-12-25 (UTC).
+#[doc(alias = "WDOGCONTROL")]
+pub const CONTROL_REGISTER: u32 = 0x008;
+/// `WDOGINTCLR`: any write clears the interrupt and reloads the counter from
+/// [`RELOAD_COUNT_REGISTER`].
 ///
-/// Name: ratified 2026-12-16 (UTC).
-pub const INTERRUPT_CLEAR: u32 = 0x00c;
+/// Name: ratified 2026-12-25 (UTC).
+#[doc(alias = "WDOGINTCLR")]
+pub const INTERRUPT_CLEAR_REGISTER: u32 = 0x00c;
 /// `WDOGMIS`: nonzero while the first expiry's interrupt is raised, so the next zero resets. Arm's
 /// `SP805` manual calls offset `0x014` `WDOGMIS`, the masked interrupt status, and NetBSD's
 /// `jh7110_wdt.c` calls it `JH7110_WDT_MIS`.
 ///
-/// Name: ratified 2026-12-16 (UTC).
+/// Name: ratified 2026-12-25 (UTC).
 #[doc(alias = "interrupt status")]
 #[doc(alias = "masked interrupt status")]
 #[doc(alias = "WDOGMIS")]
-pub const MASKED_INTERRUPT_STATUS: u32 = 0x014;
+pub const MASKED_INTERRUPT_STATUS_REGISTER: u32 = 0x014;
 /// `WDOGLOCK`: [`UNLOCK_KEY`] opens every other register to writes; anything else closes them.
 ///
-/// Name: ratified 2026-12-16 (UTC).
-pub const LOCK: u32 = 0xc00;
+/// Name: ratified 2026-12-25 (UTC).
+#[doc(alias = "WDOGLOCK")]
+pub const LOCK_REGISTER: u32 = 0xc00;
 /// The unlock key of the `SP805` layout (Arm `DDI 0270`), which this block shares.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const UNLOCK_KEY: u32 = 0x1acc_e551;
-/// Bit 0 of [`CONTROL`]: the counter runs and its interrupt is live. `SP805`'s `INTEN`, NetBSD's
-/// `JH7110_WDT_CONTROL_INTEN`.
+/// Bit 0 of [`CONTROL_REGISTER`]: the counter runs and its interrupt is live. `SP805`'s `INTEN`,
+/// NetBSD's `JH7110_WDT_CONTROL_INTEN`.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL_ENABLE: u32 = 0b01;
-/// Bit 1 of [`CONTROL`]: the second expiry asserts reset. `SP805`'s `RESEN`, NetBSD's
+/// Bit 1 of [`CONTROL_REGISTER`]: the second expiry asserts reset. `SP805`'s `RESEN`, NetBSD's
 /// `JH7110_WDT_CONTROL_RESEN`.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const CONTROL_RESET_ENABLE: u32 = 1 << 1;
 
-/// The part of the 64 KiB window the driver touches: every register above, [`LOCK`] last, is in
-/// the first page.
+/// The part of the 64 KiB window the driver touches: every register above, [`LOCK_REGISTER`] last, is
+/// in the first page.
 ///
 /// Name: ratified 2026-12-16 (UTC).
 pub const WINDOW_USED_BYTES: u64 = 0x1000;
@@ -175,15 +179,15 @@ pub enum Access {
 }
 
 const UNLOCK: Access = Access::Write {
-    offset: LOCK,
+    offset: LOCK_REGISTER,
     value: UNLOCK_KEY,
 };
 const RELOCK: Access = Access::Write {
-    offset: LOCK,
+    offset: LOCK_REGISTER,
     value: !UNLOCK_KEY,
 };
 const CLEAR_INTERRUPT: Access = Access::Write {
-    offset: INTERRUPT_CLEAR,
+    offset: INTERRUPT_CLEAR_REGISTER,
     value: 1,
 };
 
@@ -195,11 +199,12 @@ const CLEAR_INTERRUPT: Access = Access::Write {
 /// # Examples
 ///
 /// ```
-/// use jh7110_watchdog::{Access, LOCK, RELOAD_COUNT, UNLOCK_KEY, arm_sequence};
+/// use jh7110_watchdog::{Access, LOCK_REGISTER, RELOAD_COUNT_REGISTER, UNLOCK_KEY, arm_sequence};
 ///
 /// let sequence = arm_sequence(720_000_000);
-/// assert_eq!(sequence[0], Access::Write { offset: LOCK, value: UNLOCK_KEY });
-/// assert!(sequence.contains(&Access::Write { offset: RELOAD_COUNT, value: 720_000_000 }));
+/// assert_eq!(sequence[0], Access::Write { offset: LOCK_REGISTER, value: UNLOCK_KEY });
+/// let count = Access::Write { offset: RELOAD_COUNT_REGISTER, value: 720_000_000 };
+/// assert!(sequence.contains(&count));
 /// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -208,20 +213,20 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
     [
         UNLOCK,
         Access::Clear {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_ENABLE,
         },
         Access::Set {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_RESET_ENABLE,
         },
         CLEAR_INTERRUPT,
         Access::Write {
-            offset: RELOAD_COUNT,
+            offset: RELOAD_COUNT_REGISTER,
             value: load,
         },
         Access::Set {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_ENABLE,
         },
         RELOCK,
@@ -229,17 +234,20 @@ pub const fn arm_sequence(load: u32) -> [Access; 7] {
 }
 
 /// **Pet it**, NetBSD's `jh7110_wdt_tickle`: clear the interrupt. `SP805` reloads the counter from
-/// [`RELOAD_COUNT`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so nothing
-/// else is written.
+/// [`RELOAD_COUNT_REGISTER`] on any write to `WDOGINTCLR`, and the clear drops a first expiry, so
+/// nothing else is written.
 ///
 /// # Examples
 ///
 /// ```
-/// use jh7110_watchdog::{Access, INTERRUPT_CLEAR, RELOAD_COUNT, pet_sequence};
+/// use jh7110_watchdog::{Access, INTERRUPT_CLEAR_REGISTER, RELOAD_COUNT_REGISTER, pet_sequence};
 ///
 /// let sequence = pet_sequence();
-/// assert!(sequence.contains(&Access::Write { offset: INTERRUPT_CLEAR, value: 1 }));
-/// assert!(!sequence.iter().any(|a| matches!(a, Access::Write { offset: RELOAD_COUNT, .. })));
+/// assert!(sequence.contains(&Access::Write { offset: INTERRUPT_CLEAR_REGISTER, value: 1 }));
+/// assert!(!sequence.iter().any(|a| matches!(
+///     a,
+///     Access::Write { offset: RELOAD_COUNT_REGISTER, .. }
+/// )));
 /// ```
 ///
 /// Name: ratified 2026-12-16 (UTC).
@@ -253,9 +261,9 @@ pub const fn pet_sequence() -> [Access; 3] {
 /// # Examples
 ///
 /// ```
-/// use jh7110_watchdog::{Access, CONTROL, CONTROL_ENABLE, disarm_sequence};
+/// use jh7110_watchdog::{Access, CONTROL_REGISTER, CONTROL_ENABLE, disarm_sequence};
 ///
-/// let stop = Access::Clear { offset: CONTROL, mask: CONTROL_ENABLE };
+/// let stop = Access::Clear { offset: CONTROL_REGISTER, mask: CONTROL_ENABLE };
 /// assert!(disarm_sequence().contains(&stop));
 /// ```
 ///
@@ -265,7 +273,7 @@ pub const fn disarm_sequence() -> [Access; 3] {
     [
         UNLOCK,
         Access::Clear {
-            offset: CONTROL,
+            offset: CONTROL_REGISTER,
             mask: CONTROL_ENABLE,
         },
         RELOCK,

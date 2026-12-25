@@ -37,8 +37,8 @@ for access in arm_sequence(load) {
         Access::Clear { offset, mask } => window[offset as usize / 4] &= !mask,
     }
 }
-assert_eq!(window[jh7110_watchdog::RELOAD_COUNT as usize / 4], load);
-assert_eq!(window[jh7110_watchdog::CONTROL as usize / 4], 0b11);
+assert_eq!(window[jh7110_watchdog::RELOAD_COUNT_REGISTER as usize / 4], load);
+assert_eq!(window[jh7110_watchdog::CONTROL_REGISTER as usize / 4], 0b11);
 ```
 
 `discover` reads a flattened device tree with `device_tree_blob` and answers the window's physical
@@ -68,8 +68,8 @@ Kani harnesses (`cargo kani`, stock Kani) prove, each with a falsification patch
 - a measured rate never overflows, and a counter that stood still or reloaded measures zero;
 - the rate `load_for` computes a count for always agrees with itself, and from 20 hertz up a halted
   counter never agrees with a running one;
-- arming unlocks first and locks last, writes the count to `RELOAD_COUNT`, and starts the counter
-  only after that write;
+- arming unlocks first and locks last, writes the count to `RELOAD_COUNT_REGISTER`, and
+  starts the counter only after that write;
 - each refusal from `load_for` names its own cause: `Zero` exactly when the ticks fit 64 bits and
   halve to zero, and `TooLarge` exactly when they overflow 64 bits or halve past the 32-bit
   register.
@@ -150,11 +150,11 @@ harnesses, 1 failures, 1 total.`, and `cargo kani` exits 1.
 
 ### Depending on it
 
-crates.io holds 0.1.0, which carries the older names `LOAD`, `VALUE`, `WDOGMIS`, `WINDOW_USED`
-and `Discovered::base`, and the fields `ClocksAndResets::skipped` and
-`ClocksAndResets::truncated`, which 0.2.0 removes. Its offsets are `usize` where 0.2.0 has `u32`,
-and its `Discovered` has public fields where 0.2.0 has accessors. Until 0.2.0 publishes, depend on
-the pre-release tag from git:
+crates.io holds 0.1.0, which carries the older names `LOAD`, `VALUE`, `WDOGMIS`, `CONTROL`,
+`INTERRUPT_CLEAR`, `LOCK`, `WINDOW_USED` and `Discovered::base`, and the fields
+`ClocksAndResets::skipped` and `ClocksAndResets::truncated`, which 0.2.0 removes. Its offsets are
+`usize` where 0.2.0 has `u32`, and its `Discovered` has public fields where 0.2.0 has accessors.
+Until 0.2.0 publishes, depend on the pre-release tag from git:
 
 ```toml
 [dependencies]
