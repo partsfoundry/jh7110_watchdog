@@ -744,8 +744,7 @@ fn list_cause(
 /// - [`DiscoverErrorKind::UnreadableTree`] when the blob is malformed, or the tree does not resolve
 ///   the node's window or a clock or reset provider's pointer handle.
 /// - [`DiscoverErrorKind::NoRegisterWindow`] when an enabled node's `reg` is absent or yields no region.
-/// - [`DiscoverErrorKind::DuplicateRegisterWindow`] when the node's `reg` gives a second
-///   register window.
+/// - [`DiscoverErrorKind::DuplicateRegisterWindow`] when the node's `reg` gives a second register window.
 /// - [`DiscoverErrorKind::MalformedClocks`] when the node's `clocks` are not whole specifiers.
 /// - [`DiscoverErrorKind::MalformedResets`] when the node's `resets` are not whole specifiers.
 /// - [`DiscoverErrorKind::TooManySteps`] when the node names more than four SYS-domain steps.
