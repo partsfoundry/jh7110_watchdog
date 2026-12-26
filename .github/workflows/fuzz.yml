@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fuzz:
-    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@cc7b36fa1475ada66bbf95bf7e0572dcb845952a # v34
+    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@ce59d14de437530927253ca77c915373dc10b29c # v38
     with:
       # Crash inputs are public. This crate forbids unsafe code, and the target reaches
       # `device_tree_blob` through `from_bytes` only, which holds none.
