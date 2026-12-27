@@ -285,20 +285,16 @@ weekly `fuzz` workflow runs the same target.
 
 ### Depending on it
 
-crates.io holds 0.1.0, which carries the older names `LOAD`, `VALUE`, `WDOGMIS`, `CONTROL`,
-`INTERRUPT_CLEAR`, `LOCK`, `WINDOW_USED` and `Discovered::base`, and the fields
-`ClocksAndResets::skipped` and `ClocksAndResets::truncated`, which 0.2.0 removes. Its offsets are
-`usize` where 0.2.0 has `u32`, and its `Discovered` has public fields where 0.2.0 has accessors.
-Until 0.2.0 publishes, depend on the pre-release tag from git, with the two companion crates:
+The crate is on crates.io. Depend on it by version, with the two companion crates:
 
 ```toml
 [dependencies]
-jh7110_watchdog = { git = "https://github.com/partsfoundry/jh7110_watchdog", tag = "v0.2.0-pre.1" }
+jh7110_watchdog = "0.2"
 device_tree_blob = "0.2.0"
 jh7110_clock_and_reset = "0.1.0"
 ```
 
-The 0.2.0 release restores the plain `jh7110_watchdog = "0.2"` line. The two companion crates,
+The two companion crates,
 [`device_tree_blob`](https://crates.io/crates/device_tree_blob) and
 [`jh7110_clock_and_reset`](https://crates.io/crates/jh7110_clock_and_reset), come from crates.io,
 so the first build needs network access. Calling `discover` takes a
