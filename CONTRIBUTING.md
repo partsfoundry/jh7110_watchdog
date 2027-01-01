@@ -92,3 +92,19 @@ and replays the harness to confirm it fails. With the patch already stored at th
 harness names, omit `--weakening`. To write a record that names a list of patches, add `--write
 <path>`. To start a new patch, first name its path on the harness's `Falsification:` line. Then
 write above its `Region:` line what the defect is and which check it should fail.
+
+## Git hooks
+
+The repository keeps optional hooks in `.githooks/`. Enable them in your checkout with:
+
+    git config core.hooksPath .githooks
+
+Turn them off again with `git config --unset core.hooksPath`.
+
+With them enabled, `commit-msg` requires a `Co-Authored-By:` trailer with a non-empty value on a
+commit made from a shell where `CLAUDECODE=1`, `OPENCODE=1` or `HERMES_SESSION_ID` is set, and
+leaves a commit with none of them set untouched; a merge commit is exempt. The `pre-commit`,
+`pre-merge-commit` and `pre-push` hooks refuse a commit, merge or push in a worktree whose open pull
+request names another lane owner than the worktree's `lane.owner`; they allow where `lane.owner` is
+unset, as in a contributor's checkout. The hooks run only in your local checkout, and no pull
+request check depends on them.
